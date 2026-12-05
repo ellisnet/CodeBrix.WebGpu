@@ -14,6 +14,7 @@ namespace CodeBrix.WebGpu.Graphics.Tests;
 /// quaternion hemisphere correction), morph-weight channels, independent instances, the "finished" callback, zero
 /// allocation per update and the pose-edit contract of <see cref="ModelInstance" />.
 /// </summary>
+[Collection(nameof(RunAloneCollection))]
 public class AnimationPlayerTests : IClassFixture<GraphicsGpuFixture>
 {
     private const int Quad = 0;
@@ -469,10 +470,12 @@ public class AnimationPlayerTests : IClassFixture<GraphicsGpuFixture>
 
         for (int round = 0; round < 240; round++) Frame(round);
 
-        //Act
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int round = 240; round < 360; round++) Frame(round);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        //Act - five independent windows of 120 frames each (see ZeroAllocation)
+        int next = 240;
+        long allocated = ZeroAllocation.MinimumOf(() =>
+        {
+            for (int end = next + 120; next < end; next++) Frame(next);
+        });
 
         //Assert
         allocated.Should().Be(0);
@@ -582,5 +585,59 @@ public class AnimationPlayerTests : IClassFixture<GraphicsGpuFixture>
         //Assert
         joint.Should().BeGreaterThanOrEqualTo(0);
         (moved.Translation - rest.Translation).Length().Should().BeGreaterThan(0.5f);
+    }
+
+    [Fact]
+    public void the_player_refuses_a_ninth_clip_unless_one_is_fading_out()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        using Model model = BuildModel();
+        AnimationPlayer player = model.CreateInstance().Animation;
+        for (int index = 0; index < AnimationPlayer.MaxStates; index++) player.Blend("slide", 0.1f);
+
+        //Act
+        Action ninth = () => player.Blend("lift", 0.1f);
+
+        //Assert
+        ninth.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("stop one first");
+        player.CrossFade("lift", 1f);
+        player.StateCount.Should().Be(AnimationPlayer.MaxStates);
+    }
+
+    [Fact]
+    public void SetMaxStates_sets_the_clip_limit_per_player()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        using Model model = BuildModel();
+        AnimationPlayer player = model.CreateInstance().Animation;
+        AnimationPlayer other = model.CreateInstance().Animation;
+
+        //Act / Assert
+        player.GetMaxStates().Should().Be(AnimationPlayer.MaxStates);
+        AnimationPlayer.MaxStates.Should().Be(8);
+        player.SetMaxStates(12);
+        for (int index = 0; index < 12; index++) player.Blend("slide", 0.1f);
+        Action thirteenth = () => player.Blend("lift", 0.1f);
+        thirteenth.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("its limit is 12");
+        other.GetMaxStates().Should().Be(AnimationPlayer.MaxStates);
+
+        // A lower limit stops nothing that plays; the next start is held to it.
+        player.SetMaxStates(2);
+        player.StateCount.Should().Be(12);
+        Action more = () => player.Blend("lift", 0.1f);
+        more.Should().Throw<InvalidOperationException>();
+        player.Stop();
+        player.SetMaxStates(0);
+        player.GetMaxStates().Should().Be(1);
+        player.Play("slide");
+        Action second = () => player.Blend("lift", 0.5f);
+        second.Should().Throw<InvalidOperationException>();
+
+        // A cross-fade makes room by fading the playing clip out, even at a limit of 1.
+        player.CrossFade("lift", 1f);
+        player.StateCount.Should().Be(1);
+        player.GetState(0).Name.Should().Be("lift");
     }
 }

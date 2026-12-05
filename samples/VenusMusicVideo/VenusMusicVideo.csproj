@@ -17,7 +17,8 @@
   <!--
     CodeBrix.Sdl3 opens the preview window; CodeBrix.Audio plays the song in step with the flight in the preview.
     The video itself is encoded by the installed ffmpeg (frames are piped to it, with the song laid in after the
-    lead-in). SkiaSharp draws the preview's information overlay (and, later, the video's titles).
+    lead-in). SkiaSharp draws the shapes of the place labels and of the preview's information overlay; all the text
+    is CodeBrix.WebGpu.Graphics text from the Roboto files in assets/fonts-roboto (never a system font).
   -->
   <ItemGroup>
     <PackageReference Include="CodeBrix.Sdl3.ZlibLicenseForever" Version="1.0.275.85" />
@@ -26,6 +27,16 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.153.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.153.1" />
   </ItemGroup>
+
+  <!--
+    TEMPORARY: local feed until CodeBrix.Imaging is published. CodeBrix.WebGpu.Graphics pins an unpublished
+    CodeBrix.Imaging.ApacheLicenseForever built from source; every project that restores that pin carries this same
+    block. Once Imaging is published, follow MAINTAINER-README.txt (VERSIONS AND DEPENDENCY PINS, TEMPORARY IMAGING
+    PIN): pin the published version and delete every block marked "TEMPORARY: local feed".
+  -->
+  <PropertyGroup Condition="Exists('$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed')">
+    <RestoreAdditionalProjectSources>$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed</RestoreAdditionalProjectSources>
+  </PropertyGroup>
 
   <!-- Same native-library handling as samples/WebGpuModelViewer (see the comment there). -->
   <ItemGroup>
@@ -42,7 +53,7 @@
     </ItemGroup>
   </Target>
 
-  <!-- The planet shader. The song and flight.json are read from the source assets folder (so edits reload live). -->
+  <!-- The planet shader. The song, flight.json and the fonts are read from the source assets folder (flight.json reloads live). -->
   <ItemGroup>
     <EmbeddedResource Include="Rendering\Venus.wgsl" LogicalName="Venus.wgsl" />
     <None Remove="Output\**" />

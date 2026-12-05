@@ -72,6 +72,35 @@ public sealed unsafe partial class GraphicsContext
     }
 
     /// <summary>
+    /// Starts a MULTISAMPLED frame on a shared texture target (for example a <c>WebGpuSkiaTarget</c>, whose texture is
+    /// single-sampled and owned by the other library): opens the target's WebGPU pass like
+    /// <see cref="BeginFrame(IWebGpuTextureTarget, GpuTexture)" />, but <see cref="GraphicsFrame.Target" /> is
+    /// <see cref="RenderTargetView.FromMultisampled" /> - the passes draw into <paramref name="multisampledColor" /> (and
+    /// <paramref name="multisampledDepth" />) and every pass ends by resolving into the shared texture. Make the two
+    /// textures once per target size with <see cref="CreateMultisampledTexture" /> (the target's format for the colour,
+    /// a depth format for the depth). The resolve REPLACES the shared texture's pixels, so what the other library drew
+    /// before the frame is not kept: draw the WebGPU picture first, its first pass clearing, and the other library's
+    /// overlay after <see cref="GraphicsFrame.Submit" />.
+    /// </summary>
+    /// <param name="target">The target (on this context's device, single-sampled).</param>
+    /// <param name="multisampledColor">A 4-sample colour texture of the target's size and format.</param>
+    /// <param name="multisampledDepth">A 4-sample depth texture of the target's size, or null for none.</param>
+    /// <returns>The frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="target" /> or <paramref name="multisampledColor" /> is null.</exception>
+    /// <exception cref="ArgumentException">A texture does not match the target (see <see cref="RenderTargetView.FromMultisampled" />).</exception>
+    /// <exception cref="InvalidOperationException">The target's pass is already open.</exception>
+    /// <exception cref="GraphicsException">The target cannot take WebGPU work (it is unavailable).</exception>
+    public GraphicsFrame BeginMultisampledFrame(IWebGpuTextureTarget target, GpuTexture multisampledColor, GpuTexture multisampledDepth = null)
+    {
+        ThrowIfDisposed();
+        RenderTargetView view = RenderTargetView.FromMultisampled(target, multisampledColor, multisampledDepth);
+        if (target.IsInWebGpuPass) throw new InvalidOperationException("The target's WebGPU pass is already open; end it (submit its frame) first.");
+        CommandEncoder encoder = target.BeginWebGpuPass();
+        if (encoder.IsNull) throw new GraphicsException("The texture target cannot take WebGPU work (it is unavailable).");
+        return new GraphicsFrame(this, encoder, target, view);
+    }
+
+    /// <summary>
     /// Wraps a shared target's texture and view so they can be sampled (a sprite, a material), copied or read back -
     /// always inside the target's WebGPU pass (a frame from <see cref="BeginFrame(IWebGpuTextureTarget, GpuTexture)" />).
     /// The wrapper takes its own reference on both handles; dispose it before or after the target, but use it only

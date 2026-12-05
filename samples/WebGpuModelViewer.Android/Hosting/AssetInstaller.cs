@@ -6,13 +6,13 @@ using Android.Content.Res;
 namespace WebGpuModelViewer.AndroidHosting;
 
 /// <summary>
-/// Copies the models, textures and licence files from the APK's assets into the app's files folder, where the model
+/// Copies the models, textures, fonts and licence files from the APK's assets into the app's files folder, where the model
 /// loader can read them as ordinary files. A file is copied only when it is missing or its size differs.
 /// </summary>
 internal static class AssetInstaller
 {
     /// <summary>The asset folders the viewer uses.</summary>
-    private static readonly string[] Packs = ["crystals-and-avian", "cube-pets", "survival-kit"];
+    private static readonly string[] Packs = ["crystals-and-avian", "cube-pets", "survival-kit", "fonts-roboto", "fonts-roboto-mono"];
 
     /// <summary>Copies the assets.</summary>
     /// <param name="context">The activity.</param>

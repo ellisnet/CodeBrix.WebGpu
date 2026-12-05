@@ -22,6 +22,16 @@
   </ItemGroup>
 
   <!--
+    TEMPORARY: local feed until CodeBrix.Imaging is published. CodeBrix.WebGpu.Graphics pins an unpublished
+    CodeBrix.Imaging.ApacheLicenseForever built from source; every project that restores that pin carries this same
+    block. Once Imaging is published, follow MAINTAINER-README.txt (VERSIONS AND DEPENDENCY PINS, TEMPORARY IMAGING
+    PIN): pin the published version and delete every block marked "TEMPORARY: local feed".
+  -->
+  <PropertyGroup Condition="Exists('$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed')">
+    <RestoreAdditionalProjectSources>$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <!--
     The Native project's committed native libraries, copied to the output under runtimes/<rid>/native/ - the layout
     the Native library's DllImportResolver probes. Needed only when Native comes in as a ProjectReference (the
     projects built with -p:UseLocalNativeProject=true), which brings no native binaries. When the Native PACKAGE is

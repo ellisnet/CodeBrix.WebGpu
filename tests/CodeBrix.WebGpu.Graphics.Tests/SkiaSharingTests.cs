@@ -6,6 +6,7 @@ using CodeBrix.WebGpu.Skia;
 using SilverAssertions;
 using SkiaSharp;
 using Xunit;
+using Gltf = CodeBrix.Graphics3D.Gltf2.Schema2;
 
 namespace CodeBrix.WebGpu.Graphics.Tests;
 
@@ -445,5 +446,174 @@ public sealed class SkiaSharingTests : IDisposable
         view.Width.Should().Be(Width);
         view.Height.Should().Be(Height);
         view.DepthFormat.Should().Be(TextureFormat.Depth24Plus);
+    }
+
+    /// <summary>Draws a red triangle with diagonal edges on blue into a target through a multisampled frame.</summary>
+    private static void DrawMultisampledTriangle(GraphicsContext shared, IWebGpuTextureTarget target, GpuTexture color, GpuTexture depth)
+    {
+        using SpriteBatch batch = new SpriteBatch(shared);
+        using (GraphicsFrame frame = shared.BeginMultisampledFrame(target, color, depth))
+        {
+            frame.Target.SampleCount.Should().Be(4);
+            frame.Target.ResolveView.Should().Be(target.TextureView);
+            using (RenderPass pass = frame.BeginRenderPass(Color4.Blue))
+            {
+                batch.Begin(pass);
+                batch.FillTriangle(new Vector2(4, 4), new Vector2(60, 12), new Vector2(12, 44), Color4.Red);
+                batch.End();
+            }
+
+            frame.Submit();
+        }
+    }
+
+    /// <summary>Pixels whose red channel is strictly between 0 and 255: a smoothed edge.</summary>
+    private static int SmoothedEdgePixels(SKBitmap bitmap)
+    {
+        int count = 0;
+        for (int y = 0; y < bitmap.Height; y++)
+        {
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                byte red = bitmap.GetPixel(x, y).Red;
+                if (red > 0 && red < 255) count++;
+            }
+        }
+
+        return count;
+    }
+
+    [Fact]
+    public void BeginMultisampledFrame_resolves_into_a_zero_copy_Skia_target_and_Skia_draws_on_top()
+    {
+        //Arrange
+        Require();
+        using GraphicsContext shared = GraphicsContext.Wrap(device);
+        using WebGpuSkiaTarget target = WebGpuSkiaTarget.Create(device, grContext, Width, Height);
+        using GpuTexture color = shared.CreateMultisampledTexture(Width, Height, target.Format);
+        using GpuTexture depth = shared.CreateMultisampledTexture(Width, Height, TextureFormat.Depth32Float);
+        using SKPaint green = new SKPaint { Color = SKColors.Lime };
+
+        //Act
+        DrawMultisampledTriangle(shared, target, color, depth);
+        target.Surface.Canvas.DrawRect(new SKRect(52, 36, 60, 44), green);
+        using SKBitmap throughWebGpu = target.ReadBitmap();
+        target.Surface.Flush();
+        using SKBitmap throughSkia = new SKBitmap(new SKImageInfo(Width, Height, target.ColorType, SKAlphaType.Premul));
+        bool skiaRead = target.Surface.ReadPixels(throughSkia.Info, throughSkia.GetPixels(), throughSkia.RowBytes, 0, 0);
+
+        //Assert
+        target.Tier.Should().Be(WebGpuSkiaTier.ZeroCopy);
+        ((IWebGpuTextureTarget)target).SampleCount.Should().Be(1);
+        throughWebGpu.GetPixel(20, 16).Should().Be(new SKColor(255, 0, 0));
+        throughWebGpu.GetPixel(60, 2).Should().Be(new SKColor(0, 0, 255));
+        throughWebGpu.GetPixel(56, 40).Should().Be(new SKColor(0, 255, 0));
+        SmoothedEdgePixels(throughWebGpu).Should().BeGreaterThan(30);
+        skiaRead.Should().BeTrue();
+        throughSkia.GetPixel(20, 16).Should().Be(new SKColor(255, 0, 0));
+        SmoothedEdgePixels(throughSkia).Should().BeGreaterThan(30);
+        device.TakeUncapturedErrors().Should().BeEmpty();
+        shared.TakeErrors().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BeginMultisampledFrame_resolves_into_a_headless_and_a_gpu_copy_Skia_target()
+    {
+        //Arrange
+        Require();
+        using GraphicsContext shared = GraphicsContext.Wrap(device);
+        using WebGpuSkiaTarget headless = WebGpuSkiaTarget.CreateHeadless(device, Width, Height);
+        using SKSurface surface = SKSurface.Create(grContext, true, new SKImageInfo(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using WebGpuSkiaTarget copied = WebGpuSkiaTarget.Create(device, surface);
+        using GpuTexture headlessColor = shared.CreateMultisampledTexture(Width, Height, headless.Format);
+        using GpuTexture copiedColor = shared.CreateMultisampledTexture(Width, Height, copied.Format);
+
+        //Act
+        DrawMultisampledTriangle(shared, headless, headlessColor, null);
+        DrawMultisampledTriangle(shared, copied, copiedColor, null);
+        using SKBitmap fromHeadless = headless.ReadBitmap();
+        using SKBitmap fromSurface = new SKBitmap(new SKImageInfo(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        bool read = surface.ReadPixels(fromSurface.Info, fromSurface.GetPixels(), fromSurface.RowBytes, 0, 0);
+
+        //Assert
+        headless.Tier.Should().Be(WebGpuSkiaTier.Headless);
+        copied.Tier.Should().Be(WebGpuSkiaTier.GpuCopy);
+        fromHeadless.GetPixel(20, 16).Should().Be(new SKColor(255, 0, 0));
+        SmoothedEdgePixels(fromHeadless).Should().BeGreaterThan(30);
+        read.Should().BeTrue();
+        fromSurface.GetPixel(20, 16).Should().Be(new SKColor(255, 0, 0));
+        SmoothedEdgePixels(fromSurface).Should().BeGreaterThan(30);
+        device.TakeUncapturedErrors().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BeginMultisampledFrame_refuses_textures_that_do_not_match_the_target()
+    {
+        //Arrange
+        Require();
+        using GraphicsContext shared = GraphicsContext.Wrap(device);
+        using WebGpuSkiaTarget target = WebGpuSkiaTarget.CreateHeadless(device, Width, Height);
+        using GpuTexture single = shared.CreateRenderTexture(Width, Height, target.Format);
+        using GpuTexture small = shared.CreateMultisampledTexture(16, 16, target.Format);
+        using GpuTexture otherFormat = shared.CreateMultisampledTexture(Width, Height, TextureFormat.RGBA16Float);
+
+        //Act
+        Action oneSample = () => shared.BeginMultisampledFrame(target, single);
+        Action wrongSize = () => shared.BeginMultisampledFrame(target, small);
+        Action wrongFormat = () => shared.BeginMultisampledFrame(target, otherFormat);
+
+        //Assert
+        oneSample.Should().Throw<ArgumentException>().Which.Message.Should().Contain("needs 4");
+        wrongSize.Should().Throw<ArgumentException>();
+        wrongFormat.Should().Throw<ArgumentException>().Which.Message.Should().Contain("same format");
+        target.IsInWebGpuPass.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Model_shadows_are_finished_before_a_zero_copy_Skia_target_s_frame_reads_them()
+    {
+        //Arrange - a ground seen from above and a ball 2 m up; the sun along (1, -1, 0) throws its shadow to (2, 0, 0)
+        Require();
+        using GraphicsContext shared = GraphicsContext.Wrap(device);
+        using WebGpuSkiaTarget target = WebGpuSkiaTarget.Create(device, grContext, Width, Width);
+        using GpuTexture depth = shared.CreateDepthTexture(Width, Width);
+        Gltf.ModelRoot groundRoot = Gltf.ModelRoot.CreateModel();
+        TestGltf.AddMesh(groundRoot, "ground", TestGltf.Material(groundRoot, "ground", Vector4.One, 0f, 1f), TestGltf.Quad(8f));
+        using Model ground = TestGltf.Load(shared, groundRoot, "ground");
+        Gltf.ModelRoot ballRoot = Gltf.ModelRoot.CreateModel();
+        TestGltf.AddMesh(ballRoot, "ball", TestGltf.Material(ballRoot, "ball", new Vector4(0.8f, 0.2f, 0.2f, 1f), 0f, 0.8f), TestGltf.Sphere(0.5f, 24, 12));
+        using Model ball = TestGltf.Load(shared, ballRoot, "ball");
+        using ModelRenderer renderer = shared.CreateModelRenderer();
+        Camera camera = new Camera { Projection = ProjectionKind.Orthographic, OrthographicHeight = 8f, Position = new Vector3(0f, 20f, 0f), Target = Vector3.Zero, Up = -Vector3.UnitZ, NearPlane = 0.1f, FarPlane = 100f };
+        ModelInstance floor = ground.CreateInstance(Matrix4x4.CreateRotationX(-MathF.PI / 2f));
+        ModelInstance caster = ball.CreateInstance(Matrix4x4.CreateTranslation(0f, 2f, 0f));
+        SceneLighting lighting = new SceneLighting { Ambient = AmbientLighting.Hemisphere, AmbientColor = new Color4(0.2f, 0.2f, 0.2f), LightDirection = Vector3.Normalize(new Vector3(1f, -1f, 0f)) };
+        lighting.SunShadows = SunShadowSettings.Covering(new Vector3(-4f, -1f, -4f), new Vector3(4f, 4f, 4f));
+        int Pixel(float world) => (int)((world + 4f) / 8f * Width);
+
+        //Act
+        using (GraphicsFrame frame = shared.BeginFrame(target, depth))
+        {
+            using (RenderPass pass = frame.BeginRenderPass(Color4.Black))
+            {
+                renderer.Begin(pass, camera, lighting);
+                renderer.Draw(floor);
+                renderer.Draw(caster);
+                renderer.End();
+            }
+
+            frame.Submit();
+        }
+
+        using SKBitmap pixels = target.ReadBitmap();
+
+        //Assert - the shadow is there in the shared texture, the lit ground is lit
+        target.Tier.Should().Be(WebGpuSkiaTier.ZeroCopy);
+        renderer.FrameStats.ShadowPasses.Should().Be(1);
+        SKColor shadowed = pixels.GetPixel(Pixel(2f), Pixel(0f));
+        SKColor lit = pixels.GetPixel(Pixel(3.5f), Pixel(3f));
+        ((int)shadowed.Red).Should().BeLessThan(lit.Red - 80);
+        device.TakeUncapturedErrors().Should().BeEmpty();
+        shared.TakeErrors().Should().BeEmpty();
     }
 }

@@ -81,7 +81,11 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
     /// <summary>
     /// Begins a render pass into a target. Pass a <paramref name="clearColor" /> to clear the colour attachment, or null
     /// to keep (load) its content; the depth attachment (if the target has one) is cleared to
-    /// <paramref name="clearDepth" />, or loaded when that is null.
+    /// <paramref name="clearDepth" />, or loaded when that is null. A multisampled target
+    /// (<see cref="RenderTargetView.IsMultisampled" />) draws into its multisampled views and the pass ends by resolving
+    /// the colour into <see cref="RenderTargetView.ResolveView" />. A DEPTH-ONLY target
+    /// (<see cref="RenderTargetView.FromDepth" />: a shadow map's layer, say) gets a pass with no colour attachment, and
+    /// <paramref name="clearColor" /> is ignored.
     /// </summary>
     /// <param name="target">The target.</param>
     /// <param name="clearColor">The clear colour, or null to load.</param>
@@ -125,6 +129,8 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
     /// <summary>
     /// Begins a render pass with the less common settings too: a label, timestamp writes, an occlusion query set,
     /// stencil clear / load, read-only depth or stencil, a multisample resolve target (see <see cref="RenderPassOptions" />).
+    /// A DEPTH-ONLY target (<see cref="RenderTargetView.FromDepth" />) gets a pass with no colour attachment: the clear
+    /// colour and the colour options (resolve target, discard) are ignored.
     /// </summary>
     /// <param name="target">The target.</param>
     /// <param name="clearColor">The clear colour, or null to load.</param>
@@ -135,13 +141,15 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
     public RenderPass BeginRenderPass(RenderTargetView target, Color4? clearColor, float? clearDepth, in RenderPassOptions options)
     {
         ThrowIfClosed();
-        if (target.ColorView.IsNull) throw new ArgumentException("The target has no colour view.", nameof(target));
+        bool depthOnly = target.ColorView.IsNull;
+        if (depthOnly && !target.HasDepth) throw new ArgumentException("The target has neither a colour view nor a depth view.", nameof(target));
         Color4 clear = clearColor ?? Color4.Transparent;
         RenderPassColorAttachment color = new RenderPassColorAttachment
         {
             View = target.ColorView,
             DepthSlice = Constants.DepthSliceUndefined,
-            ResolveTarget = options.ResolveTarget,
+            // A multisampled target resolves into its own resolve view; the options' resolve target wins when set.
+            ResolveTarget = options.ResolveTarget.IsNull ? target.ResolveView : options.ResolveTarget,
             LoadOp = clearColor.HasValue ? LoadOp.Clear : LoadOp.Load,
             StoreOp = options.DiscardColor ? StoreOp.Discard : StoreOp.Store,
             ClearValue = new Color { R = clear.R, G = clear.G, B = clear.B, A = clear.A },
@@ -189,8 +197,8 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
         RenderPassDescriptor descriptor = new RenderPassDescriptor
         {
             Label = label.View,
-            ColorAttachmentCount = 1,
-            ColorAttachments = &color,
+            ColorAttachmentCount = depthOnly ? 0u : 1u,
+            ColorAttachments = depthOnly ? null : &color,
             DepthStencilAttachment = target.HasDepth ? &depth : null,
             OcclusionQuerySet = options.OcclusionQuerySet == null ? QuerySet.Null : options.OcclusionQuerySet.Handle,
             TimestampWrites = timestamps.IsEmpty ? null : &writes,

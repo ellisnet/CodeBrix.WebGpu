@@ -95,6 +95,13 @@ public sealed class ModelPrimitive
     /// </summary>
     public IReadOnlyList<ModelMorphTarget> MorphTargets { get; internal set; } = Array.Empty<ModelMorphTarget>();
 
+    /// <summary>
+    /// How far each morph target moves the centre of <see cref="BoundsMin" />..<see cref="BoundsMax" /> at weight 1
+    /// (one per target; zero for a target that moves no positions). The model renderer's current-pose sort of blended
+    /// parts uses them.
+    /// </summary>
+    internal Vector3[] MorphCenterShifts { get; set; } = Array.Empty<Vector3>();
+
     /// <summary>The number of triangles.</summary>
     public int TriangleCount => (int)(IndexCount / 3);
 }

@@ -1,10 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using CodeBrix.Imaging;
 using CodeBrix.Imaging.PixelFormats;
+using CodeBrix.Imaging.Processing;
 using CodeBrix.WebGpu.Graphics.Images;
 using CodeBrix.WebGpu.Native;
 using Schema = CodeBrix.Graphics3D.Gltf2.Schema2;
@@ -19,6 +25,91 @@ namespace CodeBrix.WebGpu.Graphics.Models;
 /// </summary>
 internal static class GltfModelLoader
 {
+    /// <summary>Compact JSON with the text kept as written ("ö", "&lt;", "&amp;" unescaped), like the Rust side's serde_json.</summary>
+    private static readonly JsonSerializerOptions CompactJson = new JsonSerializerOptions
+    {
+        WriteIndented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>
+    /// A node's <c>extras</c> as compact JSON text: object members in ordinal order at every depth, fractional numbers
+    /// in their shortest round-trip spelling (the Rust side's <c>node_extras</c> text); null for no extras or JSON null.
+    /// The document's own JSON node is only read, never handed out.
+    /// </summary>
+    /// <param name="extras">The node's extras, or null.</param>
+    /// <returns>The JSON text, or null.</returns>
+    internal static string ExtrasText(JsonNode extras)
+    {
+        if (extras == null) return null;
+        return Canonical(extras).ToJsonString(CompactJson);
+    }
+
+    private static JsonNode Canonical(JsonNode node)
+    {
+        switch (node)
+        {
+            case null:
+                return null;
+            case JsonObject members:
+            {
+                JsonObject sorted = new JsonObject();
+                foreach (KeyValuePair<string, JsonNode> member in members.OrderBy(member => member.Key, StringComparer.Ordinal)) sorted[member.Key] = Canonical(member.Value);
+                return sorted;
+            }
+
+            case JsonArray items:
+            {
+                JsonArray copy = new JsonArray();
+                foreach (JsonNode item in items) copy.Add(Canonical(item));
+                return copy;
+            }
+
+            default:
+            {
+                string text = node.ToJsonString(CompactJson);
+                using JsonDocument document = JsonDocument.Parse(text);
+                if (document.RootElement.ValueKind != JsonValueKind.Number || text.IndexOfAny(new[] { '.', 'e', 'E' }) < 0) return JsonNode.Parse(text);
+                string shortest = document.RootElement.GetDouble().ToString("R", CultureInfo.InvariantCulture);
+                if (shortest.IndexOfAny(new[] { '.', 'E', 'e' }) < 0) shortest += ".0";
+                return JsonNode.Parse(shortest);
+            }
+        }
+    }
+
+    /// <summary>The size a texture of <paramref name="width" /> x <paramref name="height" /> is stored at: halved on both sides until both fit <paramref name="max" /> (0 = no limit; the Rust side's fitted_size).</summary>
+    /// <param name="width">The image width.</param>
+    /// <param name="height">The image height.</param>
+    /// <param name="max">The largest side allowed, or 0.</param>
+    /// <returns>The stored size.</returns>
+    internal static (int Width, int Height) FittedSize(int width, int height, int max)
+    {
+        int w = width;
+        int h = height;
+        if (max > 0)
+        {
+            while ((w > max || h > max) && w > 1 && h > 1)
+            {
+                w = Math.Max(w / 2, 1);
+                h = Math.Max(h / 2, 1);
+            }
+        }
+
+        return (w, h);
+    }
+
+    /// <summary>The <c>{i}</c> of a <c>/nodes/{i}/...</c> animation pointer, or -1.</summary>
+    /// <param name="pointer">The pointer text.</param>
+    /// <returns>The node index, or -1.</returns>
+    internal static int NodeIndexOf(string pointer)
+    {
+        const string prefix = "/nodes/";
+        if (pointer == null || !pointer.StartsWith(prefix, StringComparison.Ordinal)) return -1;
+        int end = pointer.IndexOf('/', prefix.Length);
+        if (end < 0) end = pointer.Length;
+        return int.TryParse(pointer.AsSpan(prefix.Length, end - prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int index) ? index : -1;
+    }
+
     /// <summary>Builds the model.</summary>
     /// <param name="context">The context.</param>
     /// <param name="root">The glTF document.</param>
@@ -60,6 +151,7 @@ internal static class GltfModelLoader
         private readonly List<GpuTexture> distinctTextures = new List<GpuTexture>();
         private readonly Dictionary<(AddressMode U, AddressMode V, FilterMode Mag, FilterMode Min, MipmapFilterMode Mip, bool NoMips), GpuSampler> samplers = new Dictionary<(AddressMode, AddressMode, FilterMode, FilterMode, MipmapFilterMode, bool), GpuSampler>();
         private readonly List<GpuSampler> distinctSamplers = new List<GpuSampler>();
+        private readonly Dictionary<string, ModelPrimitive> sharedVertices = new Dictionary<string, ModelPrimitive>(StringComparer.Ordinal);
         private ModelVertex[] vertices = new ModelVertex[1024];
         private uint[] indices = new uint[4096];
         private ModelSkinVertex[] skinVertices = Array.Empty<ModelSkinVertex>();
@@ -99,6 +191,10 @@ internal static class GltfModelLoader
             for (int index = 0; index < meshes.Length; index++) meshes[index] = ReadMesh(root.LogicalMeshes[index], materials, content.DefaultMaterial);
             content.Meshes = meshes;
             Upload(content);
+
+            // Lent to the model's constructor for the vertex pass of its culling bounds; not kept.
+            content.Vertices = vertices.AsMemory(0, vertexCount);
+            content.SkinVertices = skinVertices.AsMemory(0, skinCount);
 
             content.Skins = ReadSkins();
             content.Animations = ReadAnimations();
@@ -152,6 +248,7 @@ internal static class GltfModelLoader
                     data.LocalMatrix = local.Matrix;
                 }
 
+                data.ExtrasJson = ExtrasText(node.Extras);
                 data.MeshIndex = node.Mesh?.LogicalIndex ?? -1;
                 data.SkinIndex = node.Skin?.LogicalIndex ?? -1;
                 nodes[index] = data;
@@ -250,7 +347,7 @@ internal static class GltfModelLoader
                 textureImages[(textureIndex, space)] = (image.LogicalIndex, space);
                 if (!queued.Add((image.LogicalIndex, space))) continue;
                 string cacheKey = CacheKey(image);
-                if (cacheKey != null && options.TextureCache != null && options.TextureCache.TryGet(cacheKey, space, options.Mipmaps, out GpuTexture cached))
+                if (cacheKey != null && options.TextureCache != null && options.TextureCache.TryGet(cacheKey, space, options.Mipmaps, options.MaxTextureSize, out GpuTexture cached))
                 {
                     imageTextures[(image.LogicalIndex, space)] = cached;
                     continue;
@@ -266,6 +363,8 @@ internal static class GltfModelLoader
                 try
                 {
                     decoded[index] = ImageUpload.Decode(decodes[index].Bytes.Span, decodes[index].What);
+                    (int width, int height) = FittedSize(decoded[index].Width, decoded[index].Height, options.MaxTextureSize);
+                    if (width != decoded[index].Width || height != decoded[index].Height) decoded[index].Mutate(image => image.Resize(width, height));
                 }
                 catch (InvalidDataException exception)
                 {
@@ -291,7 +390,7 @@ internal static class GltfModelLoader
 
                     TextureLoadOptions load = new TextureLoadOptions { ColorSpace = decodes[index].Space, Mipmaps = options.Mipmaps };
                     GpuTexture texture = context.CreateTextureCore(decoded[index].Frames.RootFrame, load, (options.Label ?? name) + " " + decodes[index].What);
-                    if (decodes[index].CacheKey != null && options.TextureCache != null) options.TextureCache.Add(decodes[index].CacheKey, decodes[index].Space, options.Mipmaps, texture);
+                    if (decodes[index].CacheKey != null && options.TextureCache != null) options.TextureCache.Add(decodes[index].CacheKey, decodes[index].Space, options.Mipmaps, options.MaxTextureSize, texture);
                     else owned.Add(texture);
                     imageTextures[(decodes[index].Image, decodes[index].Space)] = texture;
                 }
@@ -596,6 +695,40 @@ internal static class GltfModelLoader
             uint[] local = ReadIndices(primitive, mode, count, where);
             if (local == null) return null;
 
+            // ShareVertexData: vertices another primitive already stored from the same accessors are drawn again
+            // instead of copied (never when this primitive's normals or tangents would be generated).
+            string shareKey = null;
+            bool mayGenerateTangents = tangents == null && options.GenerateTangents && material.NormalTexture.IsPresent;
+            if (options.ShareVertexData && normals != null && !mayGenerateTangents)
+            {
+                shareKey = VertexKey(primitive, defaultWeights);
+                if (sharedVertices.TryGetValue(shareKey, out ModelPrimitive stored) && stored.VertexCount == count)
+                {
+                    EnsureIndices(local.Length);
+                    uint sharedFirst = (uint)indexCount;
+                    local.CopyTo(indices, indexCount);
+                    indexCount += local.Length;
+                    return new ModelPrimitive
+                    {
+                        Material = material,
+                        FirstIndex = sharedFirst,
+                        IndexCount = (uint)local.Length,
+                        BaseVertex = stored.BaseVertex,
+                        VertexCount = count,
+                        SkinBaseVertex = stored.SkinBaseVertex,
+                        BoundsMin = stored.BoundsMin,
+                        BoundsMax = stored.BoundsMax,
+                        HasVertexColors = stored.HasVertexColors,
+                        HasTexCoord1 = stored.HasTexCoord1,
+                        HasTangents = stored.HasTangents,
+                        TangentsGenerated = false,
+                        NormalsGenerated = false,
+                        MorphTargets = stored.MorphTargets,
+                        MorphCenterShifts = stored.MorphCenterShifts,
+                    };
+                }
+            }
+
             EnsureVertices(count);
             int baseVertex = vertexCount;
             Span<ModelVertex> span = vertices.AsSpan(baseVertex, count);
@@ -618,6 +751,8 @@ internal static class GltfModelLoader
                 min = Vector3.Min(min, span[index].Position);
                 max = Vector3.Max(max, span[index].Position);
             }
+
+            Vector3[] centerShifts = MorphCenterShifts(span, targets, (min + max) * 0.5f);
 
             bool normalsGenerated = normals == null;
             if (normalsGenerated) GenerateNormals(span, local);
@@ -666,7 +801,7 @@ internal static class GltfModelLoader
             indexCount += local.Length;
             vertexCount += count;
             largestPrimitive = Math.Max(largestPrimitive, count);
-            return new ModelPrimitive
+            ModelPrimitive loaded = new ModelPrimitive
             {
                 Material = material,
                 FirstIndex = firstIndex,
@@ -682,7 +817,74 @@ internal static class GltfModelLoader
                 TangentsGenerated = tangentsGenerated,
                 NormalsGenerated = normalsGenerated,
                 MorphTargets = targets,
+                MorphCenterShifts = centerShifts,
             };
+            if (shareKey != null && !tangentsGenerated) sharedVertices[shareKey] = loaded;
+            return loaded;
+        }
+
+        /// <summary>
+        /// What makes two primitives' vertices the same: the accessor of every attribute the loader reads, the
+        /// accessors of every morph target and the default morph weights baked into the positions.
+        /// </summary>
+        /// <param name="primitive">The primitive.</param>
+        /// <param name="defaultWeights">Its mesh's default morph weights.</param>
+        /// <returns>The key.</returns>
+        private static string VertexKey(Schema.MeshPrimitive primitive, float[] defaultWeights)
+        {
+            System.Text.StringBuilder key = new System.Text.StringBuilder();
+            foreach (string attribute in new[] { "POSITION", "NORMAL", "TANGENT", "TEXCOORD_0", "TEXCOORD_1", "COLOR_0", "JOINTS_0", "WEIGHTS_0" })
+            {
+                key.Append(primitive.GetVertexAccessor(attribute)?.LogicalIndex ?? -1).Append(',');
+            }
+
+            for (int target = 0; target < primitive.MorphTargetsCount; target++)
+            {
+                IReadOnlyDictionary<string, Schema.Accessor> accessors = primitive.GetMorphTargetAccessors(target);
+                key.Append('|');
+                foreach (string attribute in new[] { "POSITION", "NORMAL", "TANGENT" })
+                {
+                    int index = accessors != null && accessors.TryGetValue(attribute, out Schema.Accessor accessor) && accessor != null ? accessor.LogicalIndex : -1;
+                    key.Append(index).Append(',');
+                }
+            }
+
+            key.Append('|');
+            foreach (float weight in defaultWeights) key.Append(BitConverter.SingleToInt32Bits(weight)).Append(',');
+            return key.ToString();
+        }
+
+        /// <summary>
+        /// How far each morph target moves the centre of a primitive's bounds at weight 1, from the shape in the vertex
+        /// buffer (the default weights applied): the centre of the bounds of (position + delta) minus
+        /// <paramref name="center" />; zero for a target that moves no positions. The current-pose sort of blended parts
+        /// adds these, scaled by an instance's weights (minus the baked ones), to the stored centre.
+        /// </summary>
+        /// <param name="vertices">The primitive's vertices as stored.</param>
+        /// <param name="targets">Its morph targets.</param>
+        /// <param name="center">The centre of the stored bounds.</param>
+        /// <returns>One shift per target (empty without targets).</returns>
+        private static Vector3[] MorphCenterShifts(ReadOnlySpan<ModelVertex> vertices, ModelMorphTarget[] targets, Vector3 center)
+        {
+            if (targets.Length == 0) return Array.Empty<Vector3>();
+            Vector3[] shifts = new Vector3[targets.Length];
+            for (int target = 0; target < targets.Length; target++)
+            {
+                ReadOnlySpan<Vector3> deltas = targets[target].PositionDeltas.Span;
+                if (deltas.Length == 0 || vertices.Length == 0) continue;
+                Vector3 min = new Vector3(float.MaxValue);
+                Vector3 max = new Vector3(float.MinValue);
+                for (int index = 0; index < vertices.Length; index++)
+                {
+                    Vector3 moved = vertices[index].Position + (index < deltas.Length ? deltas[index] : Vector3.Zero);
+                    min = Vector3.Min(min, moved);
+                    max = Vector3.Max(max, moved);
+                }
+
+                shifts[target] = ((min + max) * 0.5f) - center;
+            }
+
+            return shifts;
         }
 
         private uint[] ReadIndices(Schema.MeshPrimitive primitive, Schema.PrimitiveType mode, int count, string where)
@@ -952,11 +1154,27 @@ internal static class GltfModelLoader
         private ModelAnimationChannel ReadChannel(Schema.Animation animation, Schema.AnimationChannel channel)
         {
             string where = "Animation " + animation.LogicalIndex + (animation.Name == null ? string.Empty : " '" + animation.Name + "'") + " channel " + channel.LogicalIndex;
-            Schema.Node node = channel.TargetNode;
             Schema.PropertyPath property = channel.TargetNodePath;
-            if (node == null || property == Schema.PropertyPath.pointer)
+            string pointer = channel.TargetPointerPath;
+            if (property == Schema.PropertyPath.pointer)
             {
-                warnings.Add(where + " targets '" + channel.TargetPointerPath + "' (KHR_animation_pointer); only node channels are loaded.");
+                warnings.Add(where + " targets '" + pointer + "' (KHR_animation_pointer); only node channels are loaded.");
+                return null;
+            }
+
+            // TargetNode indexes the document's node list and throws for an index past its end (a file read without
+            // validation, or a pointer the glTF library did not check), so the index is checked here first.
+            int nodeIndex = NodeIndexOf(pointer);
+            if (nodeIndex < 0 || nodeIndex >= root.LogicalNodes.Count)
+            {
+                warnings.Add(where + " targets '" + pointer + "', but the document has " + root.LogicalNodes.Count + " node(s); it is left out.");
+                return null;
+            }
+
+            Schema.Node node = channel.TargetNode;
+            if (node == null)
+            {
+                warnings.Add(where + " targets '" + pointer + "' (KHR_animation_pointer); only node channels are loaded.");
                 return null;
             }
 

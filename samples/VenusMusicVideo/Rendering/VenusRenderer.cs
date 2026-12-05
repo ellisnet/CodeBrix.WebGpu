@@ -16,9 +16,10 @@ namespace VenusMusicVideo.Rendering;
 /// <summary>
 /// Draws Venus. One GPU device serves both CodeBrix.WebGpu packages: a <see cref="WebGpuSkiaDevice" /> (asked for
 /// 16K textures) and a <see cref="GraphicsContext" /> wrapping it. Each frame is ONE full-screen draw of the planet
-/// shader into the texture of a <see cref="WebGpuSkiaTarget" /> at the video's size (1080x1920); SkiaSharp can then
-/// draw on the same pixels (the preview's overlay), and the frame is read back for the video or drawn, scaled to
-/// fit, onto the preview window.
+/// shader into the texture of a <see cref="WebGpuSkiaTarget" /> at the video's size (1080x1920); SkiaSharp then draws
+/// shapes on the same pixels (the labels' lines, the preview's panel) and their text follows in a short WebGPU pass
+/// (<see cref="Text" />, CodeBrix.WebGpu.Graphics text from the sample's own fonts); the frame is read back for the
+/// video or drawn, scaled to fit, onto the preview window.
 /// </summary>
 internal sealed class VenusRenderer : IDisposable
 {
@@ -37,7 +38,8 @@ internal sealed class VenusRenderer : IDisposable
     /// <summary>Creates the device and builds the pipeline (the maps come later: <see cref="LoadMaps" />).</summary>
     /// <param name="width">The frame width.</param>
     /// <param name="height">The frame height.</param>
-    public VenusRenderer(int width, int height)
+    /// <param name="fontFolder">The folder of the text's fonts (assets/fonts-roboto).</param>
+    public VenusRenderer(int width, int height, string fontFolder)
     {
         Limits limits = WebGpuSkiaLimits.Undefined();
         limits.MaxTextureDimension2D = 16384;
@@ -58,6 +60,7 @@ internal sealed class VenusRenderer : IDisposable
         if (!Target.IsAvailable) throw new InvalidOperationException("No Skia target: " + Target.TierReason);
         targetTexture = Context.WrapTexture(Target, "frame");
         sprites = new SpriteBatch(Context);
+        Text = new TextLayer(Context, fontFolder);
 
         sampler = Context.CreateSampler(new SamplerDescription
         {
@@ -87,6 +90,9 @@ internal sealed class VenusRenderer : IDisposable
     /// <summary>The largest 2D texture the device takes (16384 when the 16K colour map can be used).</summary>
     public uint MaxTextureSize { get; }
 
+    /// <summary>The text drawn over the frame (the labels, the preview's panel and first-run screen).</summary>
+    public TextLayer Text { get; }
+
     /// <summary>True once the maps are loaded.</summary>
     public bool HasMaps => bindGroup != null;
 
@@ -103,6 +109,41 @@ internal sealed class VenusRenderer : IDisposable
         reliefMap = Context.CreateTextureFromFile(reliefPath, new TextureLoadOptions { Mipmaps = true, ColorSpace = TextureColorSpace.Linear });
         RebuildBindGroup();
         Console.WriteLine("Maps: " + Path.GetFileName(colorPath) + " (" + colorMap.Width + "x" + colorMap.Height + ") and " + Path.GetFileName(reliefPath) + " loaded in " + load.ElapsedMilliseconds + " ms");
+    }
+
+    /// <summary>
+    /// Loads small, made-up STAND-IN maps instead of the Magellan ones (a banded orange planet, flat relief) - for
+    /// checking the frame's other parts (labels, sound waves, text) without the first-run download.
+    /// </summary>
+    public void LoadStandInMaps()
+    {
+        const int Width = 1024;
+        const int Height = 512;
+        byte[] color = new byte[Width * Height * 4];
+        byte[] relief = new byte[Width * Height * 4];
+        for (int y = 0; y < Height; y++)
+        {
+            for (int x = 0; x < Width; x++)
+            {
+                int index = ((y * Width) + x) * 4;
+                double band = 0.5 + (0.25 * Math.Sin(y * 0.09)) + (0.15 * Math.Sin((x * 0.031) + (y * 0.017)));
+                bool grid = x % 64 == 0 || y % 64 == 0;
+                color[index] = (byte)(grid ? 255 : 150 + (90 * band));
+                color[index + 1] = (byte)(grid ? 220 : 70 + (60 * band));
+                color[index + 2] = (byte)(grid ? 160 : 30 + (25 * band));
+                color[index + 3] = 255;
+                relief[index] = relief[index + 1] = relief[index + 2] = 128;
+                relief[index + 3] = 255;
+            }
+        }
+
+        bindGroup?.Dispose();
+        colorMap?.Dispose();
+        reliefMap?.Dispose();
+        colorMap = Context.CreateTextureFromRgba(Width, Height, color, mipmaps: true, srgb: true, label: "stand-in colour map");
+        reliefMap = Context.CreateTextureFromRgba(Width, Height, relief, mipmaps: true, label: "stand-in relief map");
+        RebuildBindGroup();
+        Console.WriteLine("Maps: STAND-IN maps (no Magellan data) - for checking labels and text only.");
     }
 
     /// <summary>Gives the shader the song's envelope (the sound-wave ripples are drawn from it).</summary>
@@ -143,7 +184,30 @@ internal sealed class VenusRenderer : IDisposable
             frame.Submit();
         }
 
-        StatusScreen.Draw(Target.Surface.Canvas, Width, Height, title, detail, step, overall);
+        StatusScreen.Draw(Target.Surface.Canvas, Text, Width, Height, title, detail, step, overall);
+        FlushText();
+    }
+
+    /// <summary>
+    /// Draws the queued text onto the frame in a WebGPU pass of its own (it begins by flushing SkiaSharp's pending
+    /// work, so the text lies on top of the shapes SkiaSharp drew).
+    /// </summary>
+    public void FlushText()
+    {
+        if (!Text.HasPending) return;
+        using (GraphicsFrame frame = Context.BeginFrame(Target))
+        {
+            using (RenderPass pass = frame.BeginRenderPass(null, null))
+            {
+                sprites.Begin(pass);
+                Text.Flush(sprites);
+                sprites.End();
+            }
+
+            frame.Submit();
+        }
+
+        Text.FrameDone();
     }
 
     /// <summary>The shared device.</summary>
@@ -231,16 +295,20 @@ internal sealed class VenusRenderer : IDisposable
         }
         uniforms.WriteValue(in data);
 
-        using GraphicsFrame frame = Context.BeginFrame(Target);
-        using (RenderPass pass = frame.BeginRenderPass(Color4.Black, null))
+        using (GraphicsFrame frame = Context.BeginFrame(Target))
         {
-            pass.SetPipeline(pipeline);
-            pass.SetBindGroup(0, bindGroup);
-            pass.Draw(3);
+            using (RenderPass pass = frame.BeginRenderPass(Color4.Black, null))
+            {
+                pass.SetPipeline(pipeline);
+                pass.SetBindGroup(0, bindGroup);
+                pass.Draw(3);
+            }
+
+            frame.Submit();
         }
 
-        frame.Submit();
-        script.Markers.Draw(Target.Surface.Canvas, Width, Height, pose);
+        script.Markers.Draw(Target.Surface.Canvas, Text, Width, Height, pose);
+        FlushText();
     }
 
     /// <summary>Reads the frame's pixels (RGBA or BGRA, see <see cref="IsBgra" />), tightly packed.</summary>
@@ -290,6 +358,7 @@ internal sealed class VenusRenderer : IDisposable
         reliefMap?.Dispose();
         colorMap?.Dispose();
         sprites.Dispose();
+        Text.Dispose();
         targetTexture.Dispose();
         Target.Dispose();
         Context.Dispose();

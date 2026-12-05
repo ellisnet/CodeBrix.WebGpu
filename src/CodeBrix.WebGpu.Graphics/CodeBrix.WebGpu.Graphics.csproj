@@ -54,7 +54,7 @@
     <Product>CodeBrix.WebGpu.Graphics</Product>
     <Title>CodeBrix.WebGpu.Graphics</Title>
     <Authors>Jeremy Ellis</Authors>
-    <Description>A friendly graphics layer over WebGPU for .NET: one context object owning (or sharing) the GPU device, typed buffers, textures, samplers, bind groups and WGSL shaders with readable compile errors, render and compute pipeline builders with vertex layouts derived from your structs, a batched 2D sprite and shape renderer, lit 3D meshes with cameras and instancing, image files (including JPEG XL) and animated GIF and JPEG XL as textures (decoded by CodeBrix.Imaging, GPU mipmaps), glTF 2.0 models (CodeBrix.Graphics3D.Gltf2) drawn in instanced batches with physically based shading, GPU skinning, morph targets and per-instance animation playback with cross-fades and blending, image-based lighting from HDR panoramas or a procedural sky with a skybox and tone mapping, queries and GPU timing, indirect draws and render bundles, and presentation to any texture view, a headless render target or a window surface created from native window handles (X11, Wayland, Win32, Metal, Android). Shares a device and texture with other libraries through the CodeBrix.WebGpu.Native sharing contracts. System.Numerics maths throughout; no windowing toolkit. Built on CodeBrix.WebGpu.Native.</Description>
+    <Description>A friendly graphics layer over WebGPU for .NET: one context object owning (or sharing) the GPU device, typed buffers, textures, samplers, bind groups and WGSL shaders with readable compile errors, render and compute pipeline builders with vertex layouts derived from your structs, a batched 2D sprite and shape renderer, lit 3D meshes with cameras and instancing, image files (including JPEG XL) and animated GIF and JPEG XL as textures (decoded by CodeBrix.Imaging, GPU mipmaps), glTF 2.0 models (CodeBrix.Graphics3D.Gltf2) drawn in instanced batches with physically based shading, GPU skinning, morph targets and per-instance animation playback with cross-fades and blending, per-instance tint and fade, optional frustum culling and levels of detail with dither cross-fades, point lights and spotlights, sun and spotlight shadow maps (with cascades), image-based lighting from HDR panoramas or a procedural sky with a skybox and tone mapping, bloom, glows and GPU particles, water (a GPU wave field, open-water waves and a water surface with refraction, caustics and reflections), picking rays and an orbit controller fed plain values, optional 4x multisampling, text from font bytes (shaping, a glyph atlas drawn by the sprite batch, wrapped and aligned paragraphs, text rendered into textures), queries, GPU timing and a non-blocking frame timer, indirect draws and render bundles, and presentation to any texture view, a headless render target or a window surface created from native window handles (X11, Wayland, Win32, Metal, Android). Shares a device and texture with other libraries through the CodeBrix.WebGpu.Native sharing contracts. System.Numerics maths throughout; no windowing toolkit. Built on CodeBrix.WebGpu.Native.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/ellisnet/CodeBrix.WebGpu</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ellisnet/CodeBrix.WebGpu</RepositoryUrl>
@@ -65,7 +65,7 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
     <IsPackable>true</IsPackable>
-    <PackageTags>webgpu;wgsl;gpu;graphics;2d;3d;sprites;rendering;gltf;glb;models;pbr;animation;skinning;ibl;hdr;textures;images;vulkan;metal;direct3d;CodeBrix</PackageTags>
+    <PackageTags>webgpu;wgsl;gpu;graphics;2d;3d;sprites;text;fonts;rendering;gltf;glb;models;pbr;animation;skinning;ibl;hdr;msaa;shadows;lod;bloom;particles;water;textures;images;vulkan;metal;direct3d;CodeBrix</PackageTags>
   </PropertyGroup>
 
   <!--
@@ -129,9 +129,19 @@
     from nuget.org. They are the package's only dependencies besides CodeBrix.WebGpu.Native.
   -->
   <ItemGroup>
-    <PackageReference Include="CodeBrix.Imaging.ApacheLicenseForever" Version="1.0.290.858" />
+    <PackageReference Include="CodeBrix.Imaging.ApacheLicenseForever" Version="1.0.335.1234" />
     <PackageReference Include="CodeBrix.Graphics3D.Gltf2.MitLicenseForever" Version="1.0.290.996" />
   </ItemGroup>
+
+  <!--
+    TEMPORARY: local feed until CodeBrix.Imaging is published. CodeBrix.WebGpu.Graphics pins an unpublished
+    CodeBrix.Imaging.ApacheLicenseForever built from source; every project that restores that pin carries this same
+    block. Once Imaging is published, follow MAINTAINER-README.txt (VERSIONS AND DEPENDENCY PINS, TEMPORARY IMAGING
+    PIN): pin the published version and delete every block marked "TEMPORARY: local feed".
+  -->
+  <PropertyGroup Condition="Exists('$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed')">
+    <RestoreAdditionalProjectSources>$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed</RestoreAdditionalProjectSources>
+  </PropertyGroup>
 
   <!--
     The icon, LICENSE and the third-party notices come from the repo root and cover every package; the README

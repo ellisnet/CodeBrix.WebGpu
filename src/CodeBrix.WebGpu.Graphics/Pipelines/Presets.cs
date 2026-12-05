@@ -19,6 +19,21 @@ public enum BlendPreset
 
     /// <summary>Multiply: <c>src * dst</c>.</summary>
     Multiply,
+
+    /// <summary>
+    /// Additive for a PREMULTIPLIED source (a render target's texels, a premultiplied tint): <c>src + dst</c> (alpha
+    /// too). <see cref="Additive" /> multiplies the colour by alpha a second time, which takes a half-covered texel of a
+    /// premultiplied picture down to a quarter.
+    /// </summary>
+    PremultipliedAdditive,
+
+    /// <summary>
+    /// Multiply for a PREMULTIPLIED source: <c>src * dst + dst * (1 - a)</c>. Where the source is opaque this is
+    /// <see cref="Multiply" />; where it is transparent the pixel below is left as it is (a plain <see cref="Multiply" />
+    /// of a transparent premultiplied texel - all zeros - would turn it black). The alpha below is kept (a multiply
+    /// darkens; it does not change what is covered).
+    /// </summary>
+    PremultipliedMultiply,
 }
 
 /// <summary>How a pipeline tests and writes depth.</summary>
@@ -74,6 +89,16 @@ internal static class Presets
         {
             Color = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.Dst, DstFactor = BlendFactor.Zero },
             Alpha = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.DstAlpha, DstFactor = BlendFactor.Zero },
+        },
+        BlendPreset.PremultipliedAdditive => new BlendState
+        {
+            Color = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.One, DstFactor = BlendFactor.One },
+            Alpha = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.One, DstFactor = BlendFactor.One },
+        },
+        BlendPreset.PremultipliedMultiply => new BlendState
+        {
+            Color = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.Dst, DstFactor = BlendFactor.OneMinusSrcAlpha },
+            Alpha = new BlendComponent { Operation = BlendOperation.Add, SrcFactor = BlendFactor.Zero, DstFactor = BlendFactor.One },
         },
         _ => null,
     };

@@ -24,7 +24,7 @@ public sealed class MeshRenderer : GraphicsResource
     private const int UniformSlotSize = 256;
     private static readonly int InstanceSize = Marshal.SizeOf<InstanceData>();
 
-    private readonly Dictionary<(TextureFormat Color, TextureFormat Depth, bool DoubleSided, bool Translucent, MeshVertexKind Kind, bool Mirrored), GpuRenderPipeline> pipelines = new Dictionary<(TextureFormat, TextureFormat, bool, bool, MeshVertexKind, bool), GpuRenderPipeline>();
+    private readonly Dictionary<(TargetFormats Formats, bool DoubleSided, bool Translucent, MeshVertexKind Kind, bool Mirrored), GpuRenderPipeline> pipelines = new Dictionary<(TargetFormats, bool, bool, MeshVertexKind, bool), GpuRenderPipeline>();
     private readonly List<DrawItem> draws = new List<DrawItem>();
     private readonly GpuShader shader;
     private readonly GpuBindGroupLayout frameLayout;
@@ -255,7 +255,7 @@ public sealed class MeshRenderer : GraphicsResource
         {
             if (item.Material.IsTranslucent != translucent) continue;
             item.Material.Upload();
-            GpuRenderPipeline pipeline = Pipeline(target.ColorFormat, target.DepthFormat, item.Material.DoubleSided, translucent, item.Geometry.Kind, item.Mirrored);
+            GpuRenderPipeline pipeline = Pipeline(target.Formats, item.Material.DoubleSided, translucent, item.Geometry.Kind, item.Mirrored);
             if (!ReferenceEquals(pipeline, bound))
             {
                 current.SetPipeline(pipeline);
@@ -291,19 +291,21 @@ public sealed class MeshRenderer : GraphicsResource
         }
     }
 
-    private GpuRenderPipeline Pipeline(TextureFormat color, TextureFormat depth, bool doubleSided, bool translucent, MeshVertexKind kind, bool mirrored)
+    /// <summary>The pipeline for a target's formats and sample count and a draw's state (one per combination, kept).</summary>
+    private GpuRenderPipeline Pipeline(TargetFormats formats, bool doubleSided, bool translucent, MeshVertexKind kind, bool mirrored)
     {
-        if (pipelines.TryGetValue((color, depth, doubleSided, translucent, kind, mirrored), out GpuRenderPipeline pipeline)) return pipeline;
+        if (pipelines.TryGetValue((formats, doubleSided, translucent, kind, mirrored), out GpuRenderPipeline pipeline)) return pipeline;
         RenderPipelineBuilder builder = Context.CreateRenderPipeline(shader)
-            .WithLabel("lit mesh " + color + (doubleSided ? " double-sided" : string.Empty) + (translucent ? " translucent" : string.Empty) + (kind == MeshVertexKind.Mesh ? string.Empty : " " + kind) + (mirrored ? " mirrored" : string.Empty))
+            .WithLabel("lit mesh " + formats.Color + (doubleSided ? " double-sided" : string.Empty) + (translucent ? " translucent" : string.Empty) + (kind == MeshVertexKind.Mesh ? string.Empty : " " + kind) + (mirrored ? " mirrored" : string.Empty) + (formats.IsMultisampled ? " x" + formats.SampleCount : string.Empty))
             .WithVertexBuffer(VertexLayoutFor(kind))
             .WithVertexBuffer<InstanceData>(VertexStepMode.Instance, 4)
-            .WithColorTarget(color, translucent ? BlendPreset.AlphaBlend : BlendPreset.Opaque)
+            .WithColorTarget(formats.Color, translucent ? BlendPreset.AlphaBlend : BlendPreset.Opaque)
             .WithCulling(doubleSided ? CullPreset.None : CullPreset.Back, mirrored ? FrontFace.CW : FrontFace.CCW)
+            .WithSampleCount(formats.SampleCount)
             .WithBindGroupLayouts(frameLayout, materialLayout);
-        if (depth != TextureFormat.Undefined) builder.WithDepth(depth, translucent ? DepthPreset.ReadOnly : DepthPreset.ReadWrite);
+        if (formats.HasDepth) builder.WithDepth(formats.Depth, translucent ? DepthPreset.ReadOnly : DepthPreset.ReadWrite);
         pipeline = builder.Build();
-        pipelines[(color, depth, doubleSided, translucent, kind, mirrored)] = pipeline;
+        pipelines[(formats, doubleSided, translucent, kind, mirrored)] = pipeline;
         return pipeline;
     }
 

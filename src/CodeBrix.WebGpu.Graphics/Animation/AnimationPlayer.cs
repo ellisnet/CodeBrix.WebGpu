@@ -7,7 +7,7 @@ namespace CodeBrix.WebGpu.Graphics;
 /// <summary>
 /// Plays a <see cref="Model" />'s animation clips on one <see cref="ModelInstance" /> (<see cref="ModelInstance.Animation" />).
 /// The clips are shared, immutable model data; the player holds only this instance's playback state: up to
-/// <see cref="MaxStates" /> clips at once, each with its own playhead, speed, loop mode, weight and layer. Every
+/// <see cref="MaxStates" /> clips at once (<see cref="SetMaxStates" /> changes the limit), each with its own playhead, speed, loop mode, weight and layer. Every
 /// <see cref="Update(float)" /> advances the playheads and writes the blended pose into the instance's local
 /// transforms and morph weights; node matrices, joint palettes (skinning) and the renderer's morph weights follow
 /// from there. Updating allocates nothing.
@@ -39,18 +39,19 @@ namespace CodeBrix.WebGpu.Graphics;
 /// </remarks>
 public sealed class AnimationPlayer
 {
-    /// <summary>The most clips one player plays at once (cross-fades included).</summary>
+    /// <summary>The most clips one player plays at once by default (cross-fades included); see <see cref="SetMaxStates" />.</summary>
     public const int MaxStates = 8;
 
     private const int PathCount = 4;
 
     private readonly ModelInstance instance;
     private readonly Model model;
-    private readonly AnimationState[] pool = new AnimationState[MaxStates];
-    private readonly AnimationState[] active = new AnimationState[MaxStates];
-    private readonly AnimationState[] finished = new AnimationState[MaxStates];
+    private AnimationState[] pool = new AnimationState[MaxStates];
+    private AnimationState[] active = new AnimationState[MaxStates];
+    private AnimationState[] finished = new AnimationState[MaxStates];
     private readonly float[] sample;
     private int activeCount;
+    private int stateLimit = MaxStates;
 
     private BlendScratch blend;
 
@@ -66,6 +67,26 @@ public sealed class AnimationPlayer
 
     /// <summary>The model whose clips play.</summary>
     public Model Model => model;
+
+    /// <summary>The most clips this player plays at once, cross-fades included: <see cref="MaxStates" /> (8) unless <see cref="SetMaxStates" /> changed it.</summary>
+    /// <returns>The limit.</returns>
+    public int GetMaxStates() => stateLimit;
+
+    /// <summary>
+    /// Sets the most clips this player plays at once (at least 1). Starting a clip beyond the limit stops the faintest
+    /// clip that is fading out, else fails (as with the default). A lower limit stops nothing that already plays; it
+    /// applies to the next start. Each playing clip costs one sampling pass per update. Raising the limit above any
+    /// earlier one allocates (once); updating still allocates nothing.
+    /// </summary>
+    /// <param name="limit">The limit; values below 1 count as 1.</param>
+    public void SetMaxStates(int limit)
+    {
+        stateLimit = Math.Max(1, limit);
+        if (stateLimit <= pool.Length) return;
+        Array.Resize(ref pool, stateLimit);
+        Array.Resize(ref active, stateLimit);
+        Array.Resize(ref finished, stateLimit);
+    }
 
     /// <summary>Scales every clip's time and every fade (1 = normal; 0 freezes like <see cref="Paused" />).</summary>
     public float Speed { get; set; } = 1f;
@@ -146,7 +167,7 @@ public sealed class AnimationPlayer
     /// <param name="layer">The blend layer.</param>
     /// <returns>The new clip's state (weight 0, fading to 1).</returns>
     /// <exception cref="ArgumentOutOfRangeException">No such clip.</exception>
-    /// <exception cref="InvalidOperationException"><see cref="MaxStates" /> clips play and none of them is fading out.</exception>
+    /// <exception cref="InvalidOperationException">The player's limit of clips (<see cref="GetMaxStates" />) play and none of them is fading out.</exception>
     public AnimationState CrossFade(int clip, float duration, AnimationLoopMode loopMode = AnimationLoopMode.Loop, float speed = 1f, float startTime = 0f, int layer = 0)
     {
         ModelAnimation animation = Clip(clip);
@@ -183,7 +204,7 @@ public sealed class AnimationPlayer
     /// <param name="layer">The blend layer.</param>
     /// <returns>The clip's state.</returns>
     /// <exception cref="ArgumentOutOfRangeException">No such clip.</exception>
-    /// <exception cref="InvalidOperationException"><see cref="MaxStates" /> clips play and none of them is fading out.</exception>
+    /// <exception cref="InvalidOperationException">The player's limit of clips (<see cref="GetMaxStates" />) play and none of them is fading out.</exception>
     public AnimationState Blend(int clip, float weight, AnimationLoopMode loopMode = AnimationLoopMode.Loop, float speed = 1f, float startTime = 0f, int layer = 0) =>
         Start(Clip(clip), loopMode, speed, startTime, weight, layer);
 
@@ -313,7 +334,7 @@ public sealed class AnimationPlayer
 
     private AnimationState Start(ModelAnimation clip, AnimationLoopMode loopMode, float speed, float startTime, float weight, int layer)
     {
-        if (activeCount == MaxStates)
+        while (activeCount >= stateLimit)
         {
             int victim = -1;
             for (int index = 0; index < activeCount; index++)
@@ -322,7 +343,7 @@ public sealed class AnimationPlayer
                 if (state.StopsWhenFaded && (victim < 0 || state.WeightValue < active[victim].WeightValue)) victim = index;
             }
 
-            if (victim < 0) throw new InvalidOperationException("The player already plays " + MaxStates + " clips; stop one first.");
+            if (victim < 0) throw new InvalidOperationException("The player already plays " + activeCount + " clip(s) and its limit is " + stateLimit + "; stop one first (Stop(state), Stop(layer) or Stop()), or raise the limit with SetMaxStates.");
             Remove(victim);
         }
 

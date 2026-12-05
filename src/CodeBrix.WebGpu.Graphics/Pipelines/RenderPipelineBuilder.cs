@@ -71,7 +71,11 @@ public sealed unsafe class RenderPipelineBuilder
         return this;
     }
 
-    /// <summary>Builds a pipeline with no fragment stage (depth-only passes).</summary>
+    /// <summary>
+    /// Builds a pipeline with no fragment stage (depth-only passes). A depth-only pipeline that needs a fragment shader
+    /// (one that discards, for alpha-tested shadow casters) keeps its fragment entry instead and has no colour target:
+    /// <see cref="WithDepth" /> and no <see cref="WithColorTarget(TextureFormat, BlendPreset, ColorWriteMask)" />.
+    /// </summary>
     /// <returns>This builder.</returns>
     public RenderPipelineBuilder WithoutFragment()
     {
@@ -207,11 +211,22 @@ public sealed unsafe class RenderPipelineBuilder
         return this;
     }
 
-    /// <summary>The sample count of the targets (default 1).</summary>
-    /// <param name="count">1 or 4.</param>
+    /// <summary>
+    /// The sample count of the targets (default 1): <c>pass.Target.SampleCount</c> for the target the pipeline will draw
+    /// into. The library's own targets (headless targets, window surfaces, <see cref="GraphicsContext.CreateMultisampledTexture" />)
+    /// have 1 or 4 samples, the two counts every WebGPU implementation supports; any other positive count is passed on
+    /// as it is, and WebGPU validates it against the device and the target formats when the pipeline is built.
+    /// </summary>
+    /// <param name="count">The samples per pixel (1, or 4 for a multisampled library target).</param>
     /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The count is below 1.</exception>
     public RenderPipelineBuilder WithSampleCount(int count)
     {
+        if (count < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count), count, "The render pipeline" + (label == null ? string.Empty : " '" + label + "'") + " cannot draw with " + count + " samples per pixel: the count must be at least 1. Use pass.Target.SampleCount.");
+        }
+
         sampleCount = (uint)count;
         return this;
     }
@@ -237,13 +252,14 @@ public sealed unsafe class RenderPipelineBuilder
 
     /// <summary>Creates the pipeline.</summary>
     /// <returns>The pipeline.</returns>
-    /// <exception cref="InvalidOperationException">A fragment stage has no colour target.</exception>
+    /// <exception cref="InvalidOperationException">A fragment stage has neither a colour target nor depth.</exception>
     /// <exception cref="GraphicsException">WebGPU rejected the pipeline (the message carries its validation error).</exception>
     public GpuRenderPipeline Build()
     {
         context.ThrowIfDisposed();
         vertexShader.ThrowIfDisposed();
-        if (hasFragment && colorTargets.Count == 0) throw new InvalidOperationException("A pipeline with a fragment stage needs at least one colour target (WithColorTarget).");
+        string problem = CheckParts(hasFragment, colorTargets.Count, depthFormat != TextureFormat.Undefined, label);
+        if (problem != null) throw new InvalidOperationException(problem);
 
         using Utf8Text text = new Utf8Text();
         PipelineLayout pipelineLayout = CreateLayout(text);
@@ -330,6 +346,26 @@ public sealed unsafe class RenderPipelineBuilder
         }
 
         return new GpuRenderPipeline(context, handle, pipelineLayout, colorTargets.Select(target => target.Format).ToArray(), depthFormat, label, (int)sampleCount, explicitLayout?.ImmediateSize ?? immediateSize);
+    }
+
+    /// <summary>
+    /// The check <see cref="Build" /> makes itself on the builder's parts: null when they are valid, else the message. A
+    /// fragment stage without a colour target is a DEPTH-ONLY pipeline whose fragment shader only discards (an
+    /// alpha-tested shadow caster) - valid WebGPU, so allowed when a depth format is set.
+    /// </summary>
+    /// <param name="hasFragment">The pipeline has a fragment stage.</param>
+    /// <param name="colorTargetCount">The colour targets.</param>
+    /// <param name="hasDepth">A depth format is set.</param>
+    /// <param name="label">The label, or null.</param>
+    /// <returns>The message, or null.</returns>
+    internal static string CheckParts(bool hasFragment, int colorTargetCount, bool hasDepth, string label)
+    {
+        if (hasFragment && colorTargetCount == 0 && !hasDepth)
+        {
+            return "The render pipeline" + (label == null ? string.Empty : " '" + label + "'") + " has a fragment stage but neither a colour target nor depth; add one with WithColorTarget, add WithDepth for a depth-only pipeline, or call WithoutFragment.";
+        }
+
+        return null;
     }
 
     private PipelineLayout CreateLayout(Utf8Text text)

@@ -20,6 +20,27 @@ public sealed partial class GraphicsContext
     }
 
     /// <summary>
+    /// Creates an off-screen render target that draws with <paramref name="sampleCount" /> samples per pixel: 1 (the
+    /// same as <see cref="CreateHeadlessTarget" />) or 4 (4x MSAA: every pass resolves into
+    /// <see cref="HeadlessRenderTarget.Color" />; see <see cref="HeadlessRenderTarget" />'s remarks). Only the buffers
+    /// that count needs are made; <see cref="HeadlessRenderTarget.SetSampleCount" /> changes it later.
+    /// </summary>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="sampleCount">1 or 4.</param>
+    /// <param name="format">The colour format (default <see cref="TextureFormat.RGBA8Unorm" />).</param>
+    /// <param name="withDepth">Also create a depth texture (default true).</param>
+    /// <param name="depthFormat">The depth format (default <see cref="TextureFormat.Depth32Float" />).</param>
+    /// <returns>The target.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The sample count is not 1 or 4.</exception>
+    public HeadlessRenderTarget CreateHeadlessTargetWithSamples(int width, int height, int sampleCount, TextureFormat format = TextureFormat.RGBA8Unorm, bool withDepth = true, TextureFormat depthFormat = TextureFormat.Depth32Float)
+    {
+        ThrowIfDisposed();
+        Multisampling.CheckSampleCount(sampleCount, "a headless render target", nameof(sampleCount));
+        return new HeadlessRenderTarget(this, width, height, format, withDepth, depthFormat, sampleCount);
+    }
+
+    /// <summary>
     /// Creates a WebGPU surface over a window the application created. Needs the context's instance (a wrapped device
     /// must have been given one) and, to read the surface's capabilities, its adapter. Then
     /// <see cref="WindowSurface.Configure" /> it.

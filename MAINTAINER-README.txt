@@ -49,7 +49,8 @@ The repository produces THREE packages, all MIT, from one solution
                              lit 3D meshes, images + animated textures, glTF
                              models (PBR, GPU skinning + morphs, animation
                              playback), image-based lighting, skybox, tone
-                             mapping, headless + window presentation
+                             mapping, headless + window presentation with
+                             optional 4x multisampling
                              (built - phase 3, extended 2026-10-13)
 
 The upstream pin is stated as "wgpu 29.0.3 via wgpu-native v29.0.1.1" (the
@@ -66,8 +67,11 @@ REPOSITORY LAYOUT
                              icon-codebrix-128.png, LICENSE,
                              MAINTAINER-README.txt, README-INDEX.txt, README.md,
                              THIRD-PARTY-NOTICES.txt); folders Tests, Tools,
-                             Samples (WebGpuModelViewer,
-                             WebGpuModelViewer.Android).
+                             Samples (WebGpuGraphicsDemo, WebGpuModelViewer,
+                             WebGpuModelViewer.Android). samples/
+                             VenusMusicVideo is not in the solution (it
+                             downloads its planet data on the first run and
+                             needs ffmpeg): build it by its csproj.
   global.json                selects the Microsoft.Testing.Platform test runner;
                              pins no SDK.
   src/CodeBrix.WebGpu.Native/
@@ -110,24 +114,67 @@ REPOSITORY LAYOUT
                              VertexFormats), render / compute builders and
                              pipelines, blend / depth / cull presets
       Frames/                GraphicsFrame, RenderPass, ComputePass
-      Presentation/          RenderTargetView, HeadlessRenderTarget,
+      Presentation/          RenderTargetView, TargetFormats,
+                             Multisampling, HeadlessRenderTarget,
                              NativeWindowSource, WindowSurface
       Drawing2D/             SpriteBatch (+ internal SpriteVertex)
       Drawing3D/             Mesh, MeshVertex, MeshData, MeshShapes, Camera +
-                             OrbitCamera, SceneLighting, LitMaterial,
-                             MeshRenderer (+ internal InstanceData)
+                             OrbitCamera + ScreenPoint, Ray, OrbitController
+                             (+ OrbitLimits, OrbitDragMode), SceneLighting,
+                             LitMaterial, MeshRenderer (+ internal
+                             InstanceData)
+      Visibility/            CullVolume (the view volume and its box test)
       Common/                Color4
       Images/                image files -> textures (CodeBrix.Imaging), GPU
                              mipmap generator, AnimatedTexture, readback/save
       Models/                glTF loading (GltfModelLoader over Gltf2), Model,
                              ModelInstance, ModelPoseEdit, ModelRenderer + the
-                             internal PBR render path
+                             internal PBR render path, draw plan and culling
+                             bounds (ModelBounds), SunShadowMap, the internal
+                             shadow maps and depth pipelines (ModelShadows),
+                             LodInstance / LodLevel / LodState (level of
+                             detail) and the internal LodDither
       Animation/             AnimationPlayer, AnimationState, the allocation-
                              free channel sampler
       Lighting/              EnvironmentMap + baker and shaders, procedural
                              sky, RadianceHdrDecoder, FloatImage,
-                             SkyboxRenderer, ToneMapper
-      Queries/               GpuQuerySet, GpuTimer
+                             SkyboxRenderer, ToneMapper, LocalLight /
+                             PointLight / SpotLight (+ internal
+                             LocalLightShading: curves and selection),
+                             ShadowSettings (ShadowMapSize, SunShadowSettings,
+                             SpotShadowSettings) and internal Shadows (light
+                             views, cascades, spot selection)
+      Queries/               GpuQuerySet, GpuTimer, FrameTimer (+ options,
+                             timings; internal RollingMean)
+      Effects/               BloomRenderer, GlowLayer (+ Glow, GlowPulse,
+                             GlowFacing, GlowNearFade, GlowBlend),
+                             ParticleSystem (+ emitter, settings, shapes,
+                             stretch, options), the factories, and the
+                             internal GlowDrawing (shared by glows and
+                             particles) and ParticleMath
+      Water/                 WaveField (+ options, edge, drop, wake, stir,
+                             rain, WaveMask), CpuWaveField, OpenWaterWaves
+                             (+ GerstnerWave, GerstnerWaveRecord),
+                             WaterRenderer (+ WaterFrame, WaterRenderStats),
+                             WaterSurface (+ WaterField), WaterLook (+
+                             caustics, detail, sheen), WaterMask /
+                             WaterCoverage, the factories, and the internal
+                             CPU twins (namespace .Water: WaveMath, WaveCore,
+                             WaveRainMath, GerstnerMath, WaterMath with the
+                             uniform record) and SceneCapture
+      Text/                  the text facility, namespace
+                             CodeBrix.WebGpu.Graphics.Text (a port of the
+                             WebPlatform core crate's text module): Font (+
+                             shaping, paragraphs; fonts from bytes over
+                             CodeBrix.Imaging's font stack), GlyphRasterizer,
+                             GlyphAtlas (+ layout, GPU upload), paragraph and
+                             quad records, TextTexture, and the internals
+                             SfntReader (collection faces, the character map),
+                             CoverageFiller and OutlineFlattener (copied from
+                             CodeBrix.Imaging.Drawing.NoSkia), ShelfPacker,
+                             OutlineRecorder, TextCharacters;
+                             GraphicsContext.Text (CreateTextTexture) lives
+                             here too
       Bundles/               RenderBundleBuilder, GpuRenderBundle
       Diagnostics/           GraphicsDiagnostics (engine build info, logging,
                              reports)
@@ -135,11 +182,21 @@ REPOSITORY LAYOUT
                              WrapTexture over IWebGpuTextureTarget, native
                              device interop (Vulkan / D3D12 / Metal, adoption)
       Shaders/               internal WGSL: BuiltInShaders (sprite batch, lit
-                             mesh) and PbrShader (model renderer)
+                             mesh), PbrBodyShader (model renderer; copied
+                             from the WebPlatform graphics crate) and its
+                             PbrFeatures flags, ShadowDepthShader (the model
+                             renderer's shadow passes), EffectShaders (bloom,
+                             glow layer, particles) and WaterShaders (the
+                             wave field, the water surface, the scene
+                             capture); see SHADER TEXT FROM THE RUST CRATE
       Interop/               internal: adapter / device / map / error-scope
                              requests, task-returning waits, callback
                              registry, UTF-8 scratch memory
       README.md, AGENT-README.txt   THIS package's docs (None Update)
+  samples/WebGpuGraphicsDemo/ the feature tour (not packed; Samples solution
+                             folder) - Hosting/, Rendering/, Hud/, Scenes/
+                             (one file per scene; Compositing/ the Drawing
+                             routes), Assets/ (CC0 models, Roboto + OFL.txt)
   samples/WebGpuModelViewer/  the model-viewer sample (not packed; Samples
                              solution folder) - Scene/, Hud/, Rendering/,
                              Hosting/, Assets/ (CC0 models + licence files)
@@ -210,7 +267,7 @@ their counts:
 Which native the tests load: Native.Tests (always a ProjectReference to
 Native's source) copies the committed src/CodeBrix.WebGpu.Native/runtimes/**
 into its output (exactly what the package ships). The Skia and Graphics test
-projects and both samples carry the same copy (the Android sample as
+projects and the samples carry the same copy (the Android sample as
 AndroidNativeLibrary items), but a target in each drops it again when the
 Native PACKAGE is among the resolved package assets (default mode): then the
 package's natives are the only ones copied. In local mode
@@ -293,7 +350,75 @@ ping-pong, cross-fades, layers, hemisphere-corrected blends, morph weights,
 pose edits) and the archer (zero allocation per update);
 ModelAnimationRenderTests render the animated indicator and archer against
 the same poses set by hand; ModelMirroringTests cover mirroring node and
-instance transforms. RadianceHdrDecoderTests decode in-test .hdr bytes (flat,
+instance transforms. ModelDrawPlanTests and PbrDataTests are host tests
+ported from the Rust crate (the draw plan: runs, mirrored / faded / hidden /
+dithered instances, the rest-pose and current-pose sorts, two-pass pairs,
+shadow-pass draws; the frame-uniform, instance and material layouts against
+the WGSL); MaterialTextureOverridesTests and ModelRenderStatsTests port the
+override bookkeeping and the frame figures; ModelRendererTests,
+ModelInstanceTests and ModelTests draw instance looks, hidden nodes, the
+EndOpaque / skybox / EndBlended order, the two WebPlatform options, texture
+transforms and overrides, material changes before the first draw, and all of
+it at 4 samples (plus an opt-in render for viewing, under
+CODEBRIX_WEBGPU_RENDER_OUTPUT). CullVolumeTests, ModelBoundsTests (made-up
+models that turn, bend and morph far, checked against an independent poser,
+and every committed test model read back from the GPU), RayTests,
+OrbitControllerTests and LocalLightTests port the Rust host tests of culling,
+grown bounds, picking, the orbit controller and local lights;
+FrustumCullingTests, LocalLightRenderingTests and PickingAndFramingTests
+check them on the GPU (culled instances leave the picture byte-identical,
+NeverCull, grown bounds of an animated model; a point light's reach, a spot's
+cone, the sixteen most important lights, byte-identical output without local
+lights; a picked pixel's instance, FrameBox; at 1 and 4 samples), plus an
+opt-in render of lights, framing and picking under
+CODEBRIX_WEBGPU_RENDER_OUTPUT.
+ZERO-ALLOCATION TESTS ("allocates nothing once warm") follow one rule, kept
+in tests/.../ZeroAllocation.cs: warm the operation up, measure it several
+times independently (ZeroAllocation.Measurements windows) and assert that the
+SMALLEST figure is zero. GC.GetAllocatedBytesForCurrentThread now and then
+jumps by the unused rest of the thread's allocation quantum (just under 8 KB)
+with no allocation in our code, mostly while the machine is busy; such a jump
+hits one window, not all of them. A real per-call allocation shows in every
+window, so the minimum proves as much as one measurement did. These tests
+also stay in RunAloneCollection (no parallel classes beside them, and away
+from GraphicsDiagnosticsTests, which installs a process-wide log callback
+that allocates on every thread's WebGPU calls). A new zero-allocation test
+uses ZeroAllocation and joins that collection.
+TEXT TESTS: FontTests, GlyphRasterizerTests, ShelfPackerTests,
+GlyphAtlasTests and ParagraphTests port the Rust core crate's text host tests
+(tests.rs, tests_atlas.rs, tests_paragraph.rs) with the same two fonts and
+their font-determined numbers (Roboto's 2553 for a kerned "AV" at 2048 px,
+its metrics, the ligature clusters, ...), text indices converted to UTF-16;
+TextDrawingTests draw atlas text through the sprite batch and compare every
+pixel with the atlas coverage (1 and 4 samples, both RGBA forms), check
+growth, the upload refusals, missing characters and text textures;
+TextGalleryTests is the opt-in viewing render. The fonts are Roboto Regular
+and Open Sans Regular, copied byte for byte with their OFL.txt from the
+CodeBrix.Platform.Fonts.Roboto and .OpenSans repositories into
+tests/CodeBrix.WebGpu.Graphics.Tests/Assets/fonts-roboto and fonts-open-sans
+(Roboto's OFL.txt stored with LF line endings, as the repository stores every
+text file; its words unchanged). They are test assets only: the test project
+is not packable, and the Graphics package packs only its documents and
+library files (PackageContentTests checks that every expected file is there,
+that nothing else is - beyond NuGet's own package metadata - and, separately,
+that it holds no runtimes/ folder and no font or OFL file).
+WaveMathTests, WaveMaskTests, OpenWaterWavesTests, WaterMathTests,
+WaterSurfaceTests, WaterCoverageTests and WaterRendererTests port the Rust
+water host tests (the wave equation's step, energy, damping, ring speed,
+edges, masks, the clock, drops, wakes, rain and stirring; the Gerstner waves;
+the surface shader's CPU twins, the mask, the flow, the cascades and the
+2,544-byte uniform record against the WGSL); WaveFieldTests run the field on
+the GPU against CpuWaveField (each edge mode, a mask, the clock rules,
+stirring through a picking ray) and WaterRenderingTests draw the surface
+(refraction, depth tint, the sun's shadow on caustics, a local light, a
+mask, a flow, a wave field, the refusals, 1 and 4 samples, nothing changed
+when it is not drawn); SceneCaptureTests check the capture against targets
+made and disposed frame after frame (a disposed target's freed view handle is
+never mistaken for a new one's); WaterGalleryTests is an opt-in viewing render
+(CODEBRIX_WEBGPU_RENDER_OUTPUT) plus an opt-in stress of the pond sequence
+with fresh targets every frame (CODEBRIX_WEBGPU_WATER_STRESS = rounds of 24
+frames; CODEBRIX_WEBGPU_WATER_STRESS_LOG = a file for one line per frame).
+RadianceHdrDecoderTests decode in-test .hdr bytes (flat,
 old-style and new-style RLE, orientation, header errors) and the committed CC0
 small_cathedral_1k.hdr; EnvironmentMapTests read the baked cubes back as half
 floats (constant environments, a bright direction per face, irradiance of a
@@ -304,13 +429,46 @@ furnaces (dielectric and metal, three roughnesses: every pixel = the furnace
 value), mirror-sphere reflections, rotation, intensity, clear coat, the
 default sky, the bind-group cache and the HDR path vs the direct path;
 SkyboxRendererTests and ToneMapperTests check the background and the
-tone-map operators (CPU known values, GPU = CPU). Tests that assert direct
+tone-map operators (CPU known values, GPU = CPU; preserve alpha over a
+checkerboard, viewport insets, the uniform record on the CPU).
+LodInstanceTests, LodDitherTests, FrameTimerTests, BloomRendererTests,
+GlowDrawingTests, GlowLayerTests, ParticleMathTests and ParticleSystemTests
+port the Rust host tests of those files; LodRenderingTests check a
+cross-fade covers every pixel exactly once (1 and 4 samples) and that a
+fading level's shadow thins out; the GPU parts of the effect tests read
+RGBA16Float targets back as halves. EffectsGalleryTests is an opt-in viewing
+render (CODEBRIX_WEBGPU_RENDER_OUTPUT), like the other galleries.
+EffectShadersTests, WaterShadersTests, ShadowDepthShaderTests and
+PbrBodyShaderTests compile every shader copied from the WebPlatform graphics
+crate on the shipped engine (all PbrBodyShader variants, all sixteen shadow
+variants as depth-only pipelines) and build pipelines for their entry points.
+ShadowsTests and ModelShadowsTests port the Rust host tests of the shadows
+(light views and volumes, spot selection, cascade splits / reach / slice
+spheres / fit / whole-texel snapping, the cascade pick against the WGSL, the
+map handed on); PbrDataTests cover the shadow rows of the frame.
+ShadowRenderingTests draw shadows on the GPU (a caster darkens the ground and
+not with shadows off, ReceivesShadows / CastsShadows, blended and faded
+instances never cast, an alpha-tested cut-out, skinned and morphed poses,
+cascades near and far, a spotlight, culling against the light's volume, two
+pairs in one frame, 1 and 4 samples, a frame on a borrowed encoder,
+SunShadowMap, byte-identical output without shadows) plus an opt-in render
+for viewing; SkiaSharingTests draws them into a zero-copy WebGpuSkiaTarget's
+frame; RenderPassTests cover depth-only passes into a layer of a depth array.
+MultisamplingTests check the sample-count rules, the buffer plans, the target
+formats and the pipeline/target check on the CPU; MultisampledRenderingTests
+draw into 4-sample targets (smoothed edges where 1 sample has none, every
+built-in renderer, switching counts, the SetPipeline refusal);
+SkiaSharingTests also resolve multisampled frames into zero-copy, GPU-copy
+and headless WebGpuSkiaTargets. PresetsTests check every blend preset's
+equation on the CPU and the premultiplied ones on the GPU. Tests that assert direct
 lighting set Ambient = AmbientLighting.Hemisphere (the default is the
 image-based default sky). Opt-in, skipped otherwise: CODEBRIX_WEBGPU_POLYHAVEN
 (a Poly Haven download folder, read in place) runs the cannon_01 morph test;
 CODEBRIX_WEBGPU_RENDER_OUTPUT (a folder) receives PNG renders of the test
 models (plus a few Poly Haven models when CODEBRIX_WEBGPU_POLYHAVEN is set)
-and four-frame animation strips; CODEBRIX_WEBGPU_MODEL_TIMING (a file)
+and four-frame animation strips (and, from MultisampledRenderingTests, one
+scene at 1 and at 4 samples with 4x crops, and a preserved-alpha tone map
+over a checkerboard); CODEBRIX_WEBGPU_MODEL_TIMING (a file)
 receives per-frame costs for many instances; CODEBRIX_WEBGPU_ANIMATION_TIMING
 (a file) receives animation update costs for many instances. With
 CODEBRIX_WEBGPU_RENDER_OUTPUT set, EnvironmentGalleryTests also render the
@@ -739,7 +897,8 @@ they can be published in either order after Native.
   Skia nuspec: dependencies CodeBrix.WebGpu.Native.MitLicenseForever V and
   SkiaSharp 4.153.1, nothing else. Graphics nuspec: exactly three
   dependencies - CodeBrix.WebGpu.Native.MitLicenseForever V,
-  CodeBrix.Imaging.ApacheLicenseForever 1.0.290.858 and
+  CodeBrix.Imaging.ApacheLicenseForever (the published version that replaces
+  the temporary pin, see VERSIONS AND DEPENDENCY PINS) and
   CodeBrix.Graphics3D.Gltf2.MitLicenseForever 1.0.290.996.
   Verified 2026-10-14 with a scratch copy of the repository whose pin named a
   Native packed into a scratch folder feed (passed with --source on the
@@ -781,7 +940,7 @@ THE PUBLISH SEQUENCE (all three packages, from the repository root)
      = src/CodeBrix.WebGpu.Skia/README.md); no runtimes/. Publish.
   5. dotnet pack src/CodeBrix.WebGpu.Graphics -c Release -o <folder>
      Check: dependencies = CodeBrix.WebGpu.Native.MitLicenseForever V,
-     CodeBrix.Imaging.ApacheLicenseForever 1.0.290.858 and
+     CodeBrix.Imaging.ApacheLicenseForever (the pinned, published version) and
      CodeBrix.Graphics3D.Gltf2.MitLicenseForever 1.0.290.996 only; lib dll +
      xml and the five documents (README.md =
      src/CodeBrix.WebGpu.Graphics/README.md); no runtimes/. Publish.
@@ -796,9 +955,12 @@ THE PUBLISH SEQUENCE (all three packages, from the repository root)
   (CodeBrix.WebGpu.Native.Reference = Package or Project,
   CodeBrix.WebGpu.Native.PackageVersion = the pin). In local mode
   (UseLocalNativeProject=true) no package is built and they skip with that
-  reason. All of them check: exact file set, documents byte-identical to
-  their sources, metadata (id, date-stamped version, MIT expression, icon,
-  readme, repository URL) and dependencies.
+  reason. All of them check: the file set (every expected file present and
+  nothing else beyond NuGet's own package metadata; Native's runtimes/ equal
+  to the committed natives and include/ to the six native-module files;
+  Skia's and Graphics' no runtimes/, Graphics' also no font or OFL file),
+  documents byte-identical to their sources, metadata (id, date-stamped
+  version, MIT expression, icon, readme, repository URL) and dependencies.
 
 VERSIONS AND DEPENDENCY PINS
   Package versions need no bump: every pack stamps 1.<years since
@@ -813,6 +975,32 @@ VERSIONS AND DEPENDENCY PINS
   PackageContentTests read it from the library's AssemblyMetadata), and it
   moves with every Native publish that Skia/Graphics should pick up
   (HOW SKIA AND GRAPHICS REFERENCE NATIVE, above).
+  TEMPORARY IMAGING PIN (the text facility, 2026 parity work): Graphics pins
+  CodeBrix.Imaging.ApacheLicenseForever 1.0.335.1234, a package built from
+  CodeBrix.Imaging's unpublished source (TextShaper / ShapedGlyph,
+  Font.RenderGlyphOutline and TryGetGlyphMetrics, FontMetrics.XHeight /
+  CapHeight, which the text facility uses), restored from a local folder
+  through a RestoreAdditionalProjectSources block marked "TEMPORARY: local
+  feed" (the same block, word for word, in every project that restores the
+  pin: the Graphics library and test projects and the four sample projects,
+  whose reference to the Graphics project brings the pin with it). This is
+  the ONE place that says how to undo it. When CodeBrix.Imaging is published
+  (it must be published BEFORE Graphics, from the same source or later):
+    1. src/CodeBrix.WebGpu.Graphics/CodeBrix.WebGpu.Graphics.csproj - set the
+       CodeBrix.Imaging.ApacheLicenseForever PackageReference to the
+       published version and delete its TEMPORARY block;
+    2. tests/CodeBrix.WebGpu.Graphics.Tests/PackageContentTests.cs - the
+       Imaging version in package_depends_on_native_imaging_and_gltf2_only
+       becomes that same published version;
+    3. delete the TEMPORARY block from
+       tests/CodeBrix.WebGpu.Graphics.Tests/CodeBrix.WebGpu.Graphics.Tests.csproj,
+       samples/WebGpuGraphicsDemo/WebGpuGraphicsDemo.csproj,
+       samples/WebGpuModelViewer/WebGpuModelViewer.csproj,
+       samples/WebGpuModelViewer.Android/WebGpuModelViewer.Android.csproj and
+       samples/VenusMusicVideo/VenusMusicVideo.csproj;
+    4. `grep -rn "TEMPORARY: local feed" --include=*.csproj .` must then find
+       nothing; restore, build and test as usual (nuget.org only again).
+  Do not publish Graphics before that.
   JPEG XL FOLLOW-UP: DONE. The CodeBrix.Imaging pin moved from 1.0.285.619 to
   1.0.287.220 (JPEG XL stills, animation and HDR). Graphics decodes JPEG XL
   textures to sRGB (Images/ImageUpload.JxlTextureDecoder: TargetColor Srgb,
@@ -994,8 +1182,246 @@ Design decisions:
     create their children after registering themselves, so children are
     released first and the composite's own release is a no-op for them.
   * Presentation abstraction: RenderTargetView, a struct of colour view +
-    format + size (+ optional depth view + format). Pipelines are cached per
-    target format combination by the renderers. GraphicsFrame either owns its
+    format + size (+ optional depth view + format, sample count and resolve
+    view). Pipelines are cached per TargetFormats (colour, depth, sample
+    count) by the renderers. A view made with the public constructor has an
+    UNDECLARED sample count (reported as 1); the library's own views
+    (headless, window, shared target, WithResolve) declare theirs, and only
+    those get RenderPass.SetPipeline's pipeline/target check - so code that
+    did its own multisampling through a constructor-made view and
+    RenderPassOptions.ResolveTarget keeps working unchanged. The check
+    compares before it formats any message (no allocation per draw).
+  * Multisampling (1 or 4 samples; Multisampling.PlanBuffers is the Rust
+    crate's buffer plan): HeadlessRenderTarget and WindowSurface keep a
+    single-sampled set (depth) and a multisampled set (colour + depth) and
+    keep both while the size and format stay; GraphicsFrame.BeginRenderPass
+    resolves into RenderTargetView.ResolveView unless the options name a
+    resolve target. A window surface's texture cannot be multisampled, so the
+    multisampled colour lives beside the surface and resolves into each
+    acquired texture. Shared texture targets get BeginMultisampledFrame (the
+    application's 4-sample textures resolving into the shared view; proven on
+    the zero-copy, GPU-copy and headless tiers of WebGpuSkiaTarget).
+    The 1-or-4 rule belongs to the library's OWN targets (headless targets,
+    window surfaces, CreateMultisampledTexture, SetSampleCount); the public
+    RenderPipelineBuilder.WithSampleCount takes any positive count and leaves
+    its validation to WebGPU, so a pipeline for an application's own 2- or
+    8-sample texture keeps building as it always did.
+  * SHADER TEXT FROM THE RUST CRATE: the WebPlatform graphics crate's
+    shaders/wgsl/*.wgsl files are the MASTER COPY of every shader that crate
+    shares with this library or adds. Here they stay C# verbatim strings
+    (@"" + a line break + the file's text; the files contain no double
+    quotes), copied unchanged - change the Rust file first, then copy. The
+    tone-map shader (EnvironmentShaders.ToneMap: preserve alpha, viewport row
+    of a 48-byte uniform record) is the first one already in use; the
+    model renderer's PbrBodyShader the second, ShadowDepthShader (its shadow
+    passes) the third, EffectShaders (BloomRenderer, GlowLayer,
+    ParticleSystem) the fourth, WaterShaders (WaveField, WaterRenderer and its
+    SceneCapture) the fifth. Every one of them compiled
+    unchanged on this wgpu-native release. PbrFeatures keeps the Rust bit
+    layout: the twelve shader features are the low contiguous bits, the pipeline-only flags (Mirrored, Faded,
+    BackFaces, FrontFaces = PipelineOnly) above them. The model renderer's
+    CPU records follow the crate's pbr_data.rs exactly (Models/PbrData.cs):
+    PbrFrameUniforms is 2048 bytes (camera, ambient, environment and eight
+    directional lights in the first 400; then local lights, sun and spot
+    shadows and the sun's cascades, zero until those features are drawn),
+    PbrInstance 112 bytes (world, bases, emissive strength, tint + alpha,
+    flags: receives shadows, dither code), PbrMaterialUniforms 256 bytes
+    (flags.z = emissive x vertex colour), PbrDrawUniforms 48 bytes; the
+    offsets are pinned by PbrDataTests against the WGSL struct order. When
+    the Rust side changes a record, change the WGSL copy, the struct and the
+    test together. Models/ModelDrawPlan.cs is model_draw_plan.rs (with this
+    renderer's rest-pose sort and one-pass blending as its defaults: see the
+    model shader note); Models/ModelBounds.cs is model_bounds.rs,
+    Visibility/CullVolume.cs cull_volume.rs, Lighting/LocalLight.cs and
+    LocalLightShading.cs local_lights.rs, Lighting/Shadows.cs shadows.rs
+    (with ShadowSettings.cs its public settings), Models/ModelShadows.cs
+    model_shadows.rs, Drawing3D/Ray.cs ray.rs and
+    Drawing3D/OrbitController.cs the maths of orbit_controller.rs (methods
+    taking plain values instead of the browser's canvas input),
+    Models/LodInstance.cs lod_instance.rs, Models/LodDither.cs lod_dither.rs
+    (LodDitherTests also pins the dither text of both WGSL copies),
+    Queries/FrameTimer.cs frame_timer.rs, Effects/BloomRenderer.cs
+    bloom_renderer.rs, Effects/GlowDrawing.cs and GlowLayer.cs
+    glow_drawing.rs and glow_layer.rs, Effects/ParticleSystem.cs and
+    ParticleMath.cs particle_system.rs and particle_math.rs (the PCG hash in
+    unchecked uint arithmetic: the same bits as the shader), and Water/ the
+    crate's water/ folder file for file (WaveMath.cs + WaveCore.cs
+    wave_math.rs, WaveRainMath.cs wave_rain.rs, GerstnerMath.cs
+    gerstner_math.rs, WaterMath.cs water_math.rs with the 2,544-byte
+    WaterUniforms record pinned by WaterRendererTests against the WGSL,
+    SceneCapture.cs scene_capture.rs; the browser's CanvasInput stirring
+    became StirPress / StirMove / StirRelease taking field points). glam
+    multiplies column vectors, so a Rust `a * b` of matrices is `b * a` here
+    and glam's matrix row i is System.Numerics' column i (CullVolume's
+    planes).
+  * SHADOWS (Lighting/Shadows.cs, Models/ModelShadows.cs, wired in
+    PbrModelRenderPath): Begin works out the pair's shadow passes (the sun's
+    cascades - Shadows.ComputeSunCascades, one view = the single map - then
+    the casting spotlights among the chosen local lights), writes them into
+    the frame uniforms (PbrData.SetShadows / SetSunCascades) and takes a
+    SHADOW-MAP SET (ModelShadows.TakeSet: one per pair with shadows in a
+    frame, kept across frames, a map made again only when its size or the
+    sun's layer count changes - the set's id then changes and the frame
+    groups of the old id are dropped). A pair without shadows does none of
+    this: no set, no map, the placeholder frame group, the old variants.
+    DrawModel culls each instance with ModelDrawPlan.CullPasses against the
+    view and every pass's volume (the FrustumCulling switch governs both, as
+    in Rust); an instance out of view that casts is still bucketed for its
+    shadow passes. THE ENCODER ORDER: Prepare (the pair's first finishing
+    call) uploads the pair's instance records, then DrawShadowPasses records
+    every pass - a depth-only RenderPass on RenderTargetView.FromDepth of the
+    map layer, cleared to 1, depth pipelines keyed by
+    ShadowDepthShader.FeaturesOf (single-sampled always, culling none, slope
+    bias 2) - into a GraphicsFrame of the renderer's own (context.BeginFrame)
+    and SUBMITS it at once. The queue writes made so far (instance, matrix,
+    weight buffers, frame and light-matrix uniforms) are flushed with that
+    submission, and the application's frame - owned, borrowed or a shared
+    texture target's - is submitted later, so its draws read finished maps.
+    Nothing the shadow passes read is rewritten later in the frame: later
+    pairs write after the cursors (instances, matrices, weights, frame slots,
+    light-matrix slots), a grown buffer is a new buffer, and draw uniforms
+    and morph deltas are written once per model; the only in-place write is
+    SetMaterialTextureTransform (documented: once per frame, before the first
+    Begin). Each pair with shadows has its own set because the shadow
+    submissions of all pairs run before the frame's own commands: one shared
+    map would hold only the last pair's casters when the earlier pairs'
+    draws read it. SunShadowMap is built from the frame uniforms
+    (PbrData.SunShadowNumbers) so it agrees with what the shader tests.
+  * FRUSTUM CULLING IS OFF BY DEFAULT here (on in the Rust crate): nothing
+    existing changes unless the application asks. The culling step is in
+    PbrModelRenderPath.DrawModel (the pair's first finishing call, where the
+    world matrix and pose are read - not at Draw as in Rust); a culled
+    instance is never copied into a bucket, and a model with no surviving
+    instance gets no GPU state. Model.CullingBoundsMin/Max are worked out in
+    two steps so loading stays cheap: ModelBounds.Measure (the vertices of
+    skinned and morphed parts, in the Model constructor while the loader
+    lends ModelContent.Vertices / SkinVertices - not kept) and
+    ModelBounds.Sample (the clips, on first read). The renderer's CullVolume
+    is one object updated in place at every Begin (no per-frame
+    allocation); ModelRenderer.ViewVolume hands out that object.
+  * LEVEL OF DETAIL: DrawLod / SelectLod choose at the CALL (the pair's camera
+    position, view volume and shadow volumes exist from Begin), then queue
+    each shown level's instances as QueuedInstance (instance, the object's
+    World as a parent, the dither code); PbrModelRenderPath.DrawModel reads
+    instance.World * parent and puts the code into InstanceLook.Dither at the
+    pair's first finishing call, as for any instance. The plan already forms
+    dithered runs and both shaders' DITHER_FADE variants (the PBR body and
+    the shadow depth) do the rest. LodInstance.Bounds is worked out on every
+    read (Rust caches it and drops the cache through level_mut; here levels
+    and instance Worlds are plain mutable objects, so a cache could go
+    stale). With FrustumCulling off (the default) nothing is culled whole.
+  * EFFECTS are opt-in objects; nothing existing calls them. GlowDrawing is
+    the one drawing of glows and particles (pipelines per TargetFormats,
+    blend and vertex entry point; one 256-byte uniform slot per draw, grown by
+    doubling per frame). BloomRenderer keeps one RGBA16Float chain texture
+    with a mip-level view per step (native views, as MipmapGenerator makes
+    them) and one bind group per view plus the last four scene textures;
+    the chain and the scene share the "up" pipeline when both are
+    single-sampled RGBA16Float. Its scene check is the FIXED Rust check
+    (RGBA32Float only with float32-filterable AND float32-blendable). The
+    glow layer counts glows added outside Begin/End until the next End
+    reports them (Rust's begin resets the count, so its report never fires;
+    reported for that repo). FrameTimer never blocks: a ring of four
+    MapRead buffers, mapped with GpuBuffer.MapAsync at the BeginFrame after
+    the copy (the frame has been submitted by then) and read at a later
+    BeginFrame once the task completed; the shadow passes are not timed
+    (as in Rust). ParticleSystem.Update throws InvalidOperationException on
+    a second clock-moving call in the same frame (GraphicsFrame.Id, as
+    WaveField.Update does), where the Rust crate's update silently runs both
+    steps with the second call's parameters - a deliberate .NET difference.
+  * GLTF ADDITIONS (opt-in or invisible by default): ModelNode.ExtrasJson is
+    the node's extras as compact JSON with object members in ordinal order and
+    fractional numbers in their shortest round-trip spelling (the Rust side's
+    serde_json text; GltfModelLoader.ExtrasText), never the document's live
+    JsonNode. ReadChannel checks a channel's node index itself
+    (NodeIndexOf over TargetPointerPath) before channel.TargetNode, which
+    throws past the end of the node list (a file read without validation,
+    or a KHR_animation_pointer pointer the published Gltf2 does not
+    validate); such a channel is left out with a warning (Rust refuses the
+    document). ModelLoadOptions.MaxTextureSize halves like Rust's fitted_size
+    but resamples with CodeBrix.Imaging's default resize (the reference
+    converter's behaviour; Rust averages); the texture cache key includes it.
+    ShareVertexData (default false, Rust's default true) shares by the
+    accessors of every attribute and morph target plus the default weights.
+  * TEXT is opt-in and new API in its own namespace
+    (CodeBrix.WebGpu.Graphics.Text), so code importing CodeBrix.WebGpu.Graphics
+    together with CodeBrix.Imaging.Fonts sees no new ambiguous names; the
+    only additions outside it are SpriteBatch.DrawText and
+    GraphicsContext.CreateTextTexture / CreateParagraphTexture. It is a port
+    of the WebPlatform core crate's text module (font, shaping, measure,
+    outline, raster, packer, atlas, atlas_upload, layout, paragraph) with
+    these changes: CodeBrix.Imaging's font stack instead of harfrust /
+    read-fonts (Font.ShapeText wraps TextShaper.ShapeText; a glyph's own
+    offset is its ShapedGlyph place minus Imaging's pen, and a new cluster
+    that moves the pen starts on it, because Imaging's pen jumps at tab
+    stops; default-ignorable glyphs are dropped; a combining mark joins the
+    cluster before it, as harfrust's default cluster level does); the
+    character map, collection faces and glyph count are read by the small
+    SfntReader / a binary search over TryGetGlyphMetrics, because Imaging
+    keeps code point -> glyph id internal; line metrics are Imaging's
+    FontMetrics (Ascender / Descender / LineGap, the same hhea / typo choice
+    for the test fonts) with Rust's 0.8 / 0.2 em and cap / x-height
+    fall-backs; text indices are UTF-16; errors are exceptions
+    (GlyphAtlasException with GlyphAtlasError for Rust's AtlasError). THE
+    RASTERISER is NOT a port of the Rust side's ab_glyph_rasterizer: it is
+    the scanline polygon filler of CodeBrix.Imaging.Drawing.NoSkia
+    (Raster/PolygonFiller.cs and PathFlattener.cs, copied into
+    Text/CoverageFiller.cs and Text/OutlineFlattener.cs; own CodeBrix code,
+    no notice), adapted to write an 8-bit coverage bitmap with non-zero
+    winding, 16 sub-lines a row instead of 4 (an edge's height to 1/16 px)
+    and a 0.05 px flattening tolerance. Horizontal coverage on each sub-line
+    is exact, so vertical stems and subpixel offsets match the exact-area
+    rasteriser (the ported raster tests hold to Rust's numbers); horizontal
+    edges are within 1/16 px. Bidirectional text: Imaging's layout orders
+    mixed-direction runs inside a line (Rust's does not); a line's direction
+    flag is its first strong character's, as in Rust. The shelf packer grows
+    taller first, then wider, exactly as Rust's: an atlas that starts very
+    small fills its height with short shelves and can report Full early;
+    the defaults (512 growing to 2048) are the tested ones.
+  * WATER is opt-in; nothing existing calls it. THE FRAME ORDER is the
+    renderer's contract: pass A (models, EndOpaque, skybox) on a
+    HeadlessRenderTarget, CaptureScene outside any pass (a texture copy of
+    the RESOLVED colour and one full-screen pass writing the depth into an
+    R32Float copy - sample 0 of a 4-sample depth, which is why
+    Multisampling.MultisampledUsage gives multisampled depth textures
+    TextureBinding), then pass B LOADING colour and depth: water.Draw, then
+    models.EndBlended(pass) (the G5 later-pass overload). Draw refuses a pass
+    of another frame or target (WaterMath.DrawRefusal). The capture keeps its
+    depth-reading bind groups per depth GpuTexture OBJECT (dropping those of
+    disposed textures) and recognises the captured target by the live
+    HeadlessRenderTarget, NEVER by a native view handle: a released handle is
+    freed memory the next view made may reuse, so a handle-keyed cache hands a
+    new target the old target's group (Rust keeps a clone of the view, which
+    holds it alive; a raw handle holds nothing). A target made every frame
+    hit this a few frames in a hundred - the capture copied the previous
+    frame's depth (the water surface itself) and the water vanished;
+    SceneCaptureTests pins it. The same rule holds for any cache in this
+    library: key on the managed wrapper, check IsDisposed. Bind groups: 0 the
+    uniforms (one 2,560-byte dynamic slot per surface per frame, the buffer
+    doubled when a frame needs more), 1 the capture copies + a linear
+    sampler (made again when the copies are), 2 the environment cube, the
+    field picture (a 1 x 1 placeholder reads 0) and for fs_masked the mask,
+    3 the sun's map with the water's own LessEqual comparison sampler (a
+    1 x 1 Depth32Float placeholder without a map; SunShadowMap.ArrayView with
+    cascades, through the WaterShaders.SurfaceCascaded variant). Pipelines by
+    (TargetFormats, masked, cascaded). Local lights are chosen with
+    LocalLightShading.Select and written with PbrData.SetLocalLights exactly
+    as the model renderer does (no spot shadow layers). The wave field is
+    three compute entry points in ONE compute pass per Update (disturb, the
+    steps ping-ponging two height buffers, publish into the RGBA16Float
+    storage texture); its CPU half (WaveCore) is shared with CpuWaveField,
+    which the GPU tests compare against. Everything time-driven is computed
+    in double on the CPU (phases, caustic and sheen flow offsets) so the
+    shader never sees a growing number.
+  * LOCAL LIGHTS: every Begin selects at most SceneLighting.MaxLocalLights
+    (LocalLightShading.Select: lit, reach not outside the view volume,
+    importance descending, stable; allocation-free) and writes them with
+    PbrData.SetLocalLights into the frame uniforms' local-light rows; the
+    LocalLights shader feature is ORed into every non-unlit draw only when a
+    Begin chose at least one, so a lighting without local lights keeps the
+    exact old shader variants and bytes. A casting spotlight's row carries
+    its spot shadow layer and normal offset (layer -1 for the others).
+    GraphicsFrame either owns its
     encoder (Submit finishes and submits) or borrows one (Submit only closes) -
     the borrowed form is how a WebGpuSkiaTarget's BeginWebGpuPass encoder is
     used; no Skia types anywhere.
@@ -1010,27 +1436,46 @@ Design decisions:
     (textured = 0) never break a texture run; the lit shader is Blinn-Phong
     with per-instance model + inverse-transpose rows, front_facing-flipped
     normals for double-sided materials.
-  * Model shader (Shaders/PbrShader.cs, driven by Models/PbrModelRenderPath.cs):
+  * Model shader (Shaders/PbrBodyShader.cs, driven by Models/PbrModelRenderPath.cs):
     one WGSL source specialised per feature set by prepended `const` bools
     (skinned, morphed, normal map, unlit, mask, blend, double-sided,
-    clearcoat, shader sRGB encode). Bind groups: 0 frame (dynamic-offset
-    uniforms + irradiance cube, prefiltered cube, BRDF LUT and sampler; one
-    cached bind group per EnvironmentMap in use, plus one with 1 x 1
+    clearcoat, shader sRGB encode, local lights, shadows, dither fade - the
+    last not drawn yet, always false; local lights and shadows only for a
+    pair that has some). Bind groups: 0 frame
+    (dynamic-offset 2048-byte uniforms + irradiance cube, prefiltered cube,
+    BRDF LUT and sampler, then the sun and spot shadow maps (depth 2D arrays)
+    and their comparison sampler - 1 x 1 placeholders for a pair without
+    shadows; one cached bind group per (EnvironmentMap in use, shadow-map
+    set), plus one with 1 x 1
     placeholders for the hemispheric ambient - the shader reads the maps only
     when frame.environment.x = 1; frame.environment = switch, intensity,
     prefiltered mip count, rotation about +Y; the internal
     PbrModelRenderPath.SetEnvironment is a test override with raw textures), 1 material
     (256-byte uniforms, five textures, five samplers; missing textures are the
-    context's white texture), 2 per-frame storage (instance records, matrices
-    = node matrices then joint palettes per instance, morph weights minus the
-    baked defaults), 3 per model (dynamic-offset draw uniforms, the skin
-    stream read as u32 words, packed morph deltas). The vertex shader reads
+    context's white texture; a renderer keeps extra groups for texture
+    overrides, the last thirty-two combinations per material, and writes
+    texture transforms into the uniforms in place), 2 per-pair storage
+    (112-byte instance records, matrices = node matrices then joint palettes
+    per instance, morph weights minus the baked defaults), 3 per model
+    (dynamic-offset draw uniforms, the skin stream read as u32 words, packed
+    morph deltas). A pair's work: ModelRenderer queues instances per model;
+    the first finishing call (End or EndOpaque) copies poses and looks into
+    each model's ModelBucket, ModelDrawPlan works out the upload and the
+    draws (allocation-free once warm), the path uploads them once, and
+    EndOpaque / EndBlended record the two lists. THE DEFAULT PICTURE IS THE
+    ESTABLISHED ONE: the blend list is sorted by the
+    rest-pose centre moved by the node, with Array.Sort on the depths as
+    before, and a blended double-sided part is one draw; SortBlendedByCurrentPose
+    (morph centre shifts computed at load, ModelPrimitive.MorphCenterShifts,
+    and the average joint matrix) and TwoPassDoubleSided (a stable sort that
+    keeps each back/front pair together) are the WebPlatform behaviours,
+    opt-in, and stay so: existing applications keep their picture. The vertex shader reads
     instance data with instance_index (firstInstance selects the batch), so
     no instance vertex buffer is bound. The matrices buffer is declared as
     array<vec4<f32>> and read four columns at a time (load_matrix): the
     Adreno 640 Vulkan driver (Pixel 4 XL) read a runtime-sized storage array
-    of bare mat4x4 wrongly (every model drew as garbage); PbrShaderTests keeps
-    matrix arrays out of every variant. Normals use the cofactor matrix of the
+    of bare mat4x4 wrongly (every model drew as garbage); PbrBodyShaderTests
+    keeps matrix arrays out of every variant. Normals use the cofactor matrix of the
     final model matrix. Lighting units: radiance = BRDF x light x PI x N.L, so
     intensity 1 lights a white Lambert surface to 1. Image-based ambient:
     irradiance(N) for the diffuse part, prefiltered(R, roughness x mips) x
@@ -1068,8 +1513,13 @@ on a zero-copy WebGpuSkiaTarget: the models (LoadModel with one shared
 ModelTextureCache, ModelInstance per actor, AnimationPlayer.UpdateAll +
 CrossFade routines, ModelRenderer) and the skybox render into an RGBA16Float
 HeadlessRenderTarget, the ToneMapper (Khronos PBR Neutral) writes the Skia
-target, the sprite-batch HUD follows in the same pass; SkiaSharp then draws
-its overlay on the same texture. Lighting = a procedural sky baked once
+target, the sprite-batch HUD follows in the same pass (its text: the Graphics
+package's own - Roboto Mono read from Assets/fonts-roboto-mono, one
+GlyphAtlas, SpriteBatch.DrawText; the draws are queued and made after the
+atlas texture is up to date); SkiaSharp then draws its overlay panel on the
+same texture and the panel's text follows in a short BeginFrame(target) frame
+of its own (a WebGPU frame on a Skia target flushes SkiaSharp first, so the
+text lies on top). Lighting = a procedural sky baked once
 (CreateProceduralSky, sun direction = the key light) + the key light;
 --environment <file.hdr> swaps in a panorama, --ldr skips the float texture
 (models + sky drawn straight into the UNORM target, shader-encoded),
@@ -1081,6 +1531,23 @@ Gltf2's Schema2 toolkit. Live windows: CodeBrix.Sdl3 window properties ->
 NativeWindowSource (x11 / wayland / windows / cocoa via SDL_Metal_CreateView +
 GetLayer; Android: the ANativeWindow).
 
+The feature tour (samples/WebGpuGraphicsDemo) uses the same device set-up and
+draws each frame as: the scene's 3D picture into an RGBA16Float HDR target
+(1 or 4 samples per scene, Depth32Float depth for the water's capture), bloom
+when the scene asks, the tone mapper into the zero-copy Skia target - one
+BeginFrame(target) frame; then the scene's work between frames (a read-back,
+SkiaSharp drawing on the target's canvas); then a second BeginFrame(target)
+frame that loads the picture and draws the scene's 2D overlay and the HUD
+(atlas text). Every pass is marked with FrameTimer.Pass. Scenes take only the
+scene time and step (headless: frame / fps, nothing reads a clock) and plain
+input values; a scene that uses the pointer plays a script until the user
+acts. Its compositing scenes reference the PUBLISHED
+CodeBrix.Imaging.Drawing package: Skia flavour by default (the "Skia canvas"
+route needs it); -p:DrawingFlavor=NoSkia builds the fully managed flavour and
+leaves that route out (DRAWING_NOSKIA). A published Drawing package depends
+on an older CodeBrix.Imaging; NuGet resolves the higher version the Graphics
+project pins.
+
 What Jeremy runs on the other machines (from the repository root; add
 -p:UseLocalNativeProject=true to each command while the pinned Native is not
 yet on nuget.org):
@@ -1090,6 +1557,8 @@ yet on nuget.org):
       dotnet run --project samples/WebGpuModelViewer -c Release -- --headless frames --frames 24
       dotnet run --project samples/WebGpuModelViewer -c Release -- --seconds 10
       (either mode also takes --ldr, --no-skybox, --environment <file.hdr>)
+      dotnet run --project samples/WebGpuGraphicsDemo -c Release -- --headless demo --scene all
+      dotnet run --project samples/WebGpuGraphicsDemo -c Release -- --tour 5
     Windows: Direct3D 12 by default (the Skia device picks it); the live
     window uses the Win32 HWND path. macOS: Metal; the live window uses an SDL
     Metal view's CAMetalLayer. Linux Wayland desktop: add
@@ -1124,9 +1593,12 @@ NOTES
     changes it is noticed.
   * wgpuDeviceCreateShaderModuleSpirV is passthrough and needs a feature the
     release does not expose; the test pins the reported validation error.
-  * samples/WebGpuModelViewer and samples/WebGpuModelViewer.Android are the
-    samples (see THE GRAPHICS PACKAGE); the Android one also proved the
-    packaged Android natives load from the APK's lib/<abi>/ folders.
+  * samples/WebGpuModelViewer, samples/WebGpuModelViewer.Android and
+    samples/WebGpuGraphicsDemo are the samples in the solution (see THE
+    GRAPHICS PACKAGE); the Android one also proved the packaged Android
+    natives load from the APK's lib/<abi>/ folders. samples/VenusMusicVideo
+    is built by its own csproj (--stills / --render with --stand-in-maps
+    check its frames without the first-run download).
 
 ================================================================================
 END OF MAINTAINER-README

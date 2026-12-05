@@ -18,7 +18,8 @@ namespace WebGpuModelViewer.Rendering;
 /// <item>the glTF models (physically based, lit by a procedural sky and a sun light) and the skybox render into a
 /// linear RGBA16Float texture, which is tone mapped into the texture of a zero-copy <see cref="WebGpuSkiaTarget" />;
 /// the sprite-batch HUD is drawn on top - all inside ONE frame opened on the Skia target (<c>BeginFrame(target)</c>);</item>
-/// <item>SkiaSharp draws its overlay straight onto the same pixels;</item>
+/// <item>SkiaSharp draws its overlay panel straight onto the same pixels, and the panel's text follows in a short WebGPU
+/// frame of its own (CodeBrix.WebGpu.Graphics text, like the HUD's: fonts from the sample's files, one glyph atlas);</item>
 /// <item>headless: the frame is read back through Skia; live: the target's texture is drawn onto the window surface
 /// as one full-screen sprite and presented.</item>
 /// </list>
@@ -41,10 +42,7 @@ internal sealed class ViewerRenderer : IDisposable
 
     private readonly SKPaint overlayFill = new SKPaint { Color = new SKColor(16, 20, 28, 190), IsAntialias = true };
     private readonly SKPaint overlayStroke = new SKPaint { Color = new SKColor(255, 200, 87), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };
-    private readonly SKPaint overlayText = new SKPaint { Color = SKColors.White, IsAntialias = true };
-    private readonly SKPaint overlayAccent = new SKPaint { Color = new SKColor(255, 200, 87), IsAntialias = true };
-    private readonly SKFont titleFont;
-    private readonly SKFont bodyFont;
+    private readonly HudText text;
     private readonly HudOverlay hud;
     private readonly ViewerOptions options;
     private readonly EnvironmentMap environment;
@@ -70,15 +68,13 @@ internal sealed class ViewerRenderer : IDisposable
         Models = Context.CreateModelRenderer();
         Sprites = new SpriteBatch(Context);
         Scene = new ViewerScene(Context, assets);
-        hud = new HudOverlay(Context);
+        text = new HudText(Context, assets);
+        hud = new HudOverlay(text);
         skybox = Context.CreateSkyboxRenderer();
         toneMapper = Context.CreateToneMapper();
 
         // Khronos PBR Neutral keeps the kits' flat colours true and only rolls off the highlights.
         toneMapper.Operator = ToneMapOperator.KhronosPbrNeutral;
-        SKTypeface typeface = SKTypeface.FromFamilyName("sans-serif", SKFontStyle.Bold) ?? SKTypeface.Default;
-        titleFont = new SKFont(typeface, 20);
-        bodyFont = new SKFont(SKTypeface.FromFamilyName("sans-serif") ?? SKTypeface.Default, 14);
         Camera = new Camera { FieldOfView = 50f * MathF.PI / 180f, NearPlane = 0.1f, FarPlane = 200 };
         Orbit = new OrbitCamera { Target = new Vector3(0, 0.9f, 0), Distance = 10.5f, Pitch = 0.30f };
 
@@ -222,7 +218,23 @@ internal sealed class ViewerRenderer : IDisposable
             frame.Submit();
         }
 
+        // SkiaSharp draws the overlay's panel on the same pixels; its text then follows in a short WebGPU frame (which
+        // first flushes SkiaSharp's work, so the text lies on top of the panel).
         DrawSkiaOverlay(target.Surface.Canvas, target.Width, target.Height);
+        using (GraphicsFrame frame = Context.BeginFrame(target))
+        {
+            using (RenderPass pass = frame.BeginRenderPass(null, null))
+            {
+                Sprites.Begin(pass);
+                DrawOverlayText(target.Width, target.Height);
+                text.Flush(Sprites);
+                Sprites.End();
+            }
+
+            frame.Submit();
+        }
+
+        text.FrameDone();
     }
 
     /// <summary>Draws the rendered frame onto a window surface as one full-screen sprite and presents it.</summary>
@@ -264,13 +276,10 @@ internal sealed class ViewerRenderer : IDisposable
         toneMapper.Dispose();
         Scene.Dispose();
         environment.Dispose();
+        text.Dispose();
         Context.Dispose();
-        titleFont.Dispose();
-        bodyFont.Dispose();
         overlayFill.Dispose();
         overlayStroke.Dispose();
-        overlayText.Dispose();
-        overlayAccent.Dispose();
         Device.Dispose();
     }
 
@@ -288,20 +297,34 @@ internal sealed class ViewerRenderer : IDisposable
     {
         Sprites.Begin(pass);
         hud.Draw(Sprites, target.Width, target.Height, Stats, Scene, Models.LastInstanceCount, Models.LastDrawCallCount, Orbit.Yaw);
+        text.Flush(Sprites);
         Sprites.End();
+    }
+
+    private const string OverlayTitle = "Cube Pets party";
+    private const string OverlayLine2 = "models: Kenney Cube Pets and Survival Kit, Avian - CC0";
+
+    private string OverlayLine1 => "SkiaSharp overlay on the same GPU texture (" + target.Tier + ")";
+
+    /// <summary>The overlay panel's box: wide enough for its three lines of text, in the bottom right corner.</summary>
+    private SKRect OverlayBox(int width, int height)
+    {
+        float textWidth = Math.Max(text.Layout(text.Bold, OverlayTitle, 20).Metrics.Width, Math.Max(text.Layout(text.Regular, OverlayLine1, 14).Metrics.Width, text.Layout(text.Regular, OverlayLine2, 14).Metrics.Width));
+        return new SKRect(width - textWidth - 46, height - 92, width - 14, height - 14);
     }
 
     private void DrawSkiaOverlay(SKCanvas canvas, int width, int height)
     {
-        const string Title = "Cube Pets party";
-        string line1 = "SkiaSharp overlay on the same GPU texture (" + target.Tier + ")";
-        string line2 = "models: Kenney Cube Pets and Survival Kit, Avian - CC0";
-        float textWidth = Math.Max(titleFont.MeasureText(Title), Math.Max(bodyFont.MeasureText(line1), bodyFont.MeasureText(line2)));
-        SKRect box = new SKRect(width - textWidth - 46, height - 92, width - 14, height - 14);
+        SKRect box = OverlayBox(width, height);
         canvas.DrawRoundRect(box, 12, 12, overlayFill);
         canvas.DrawRoundRect(box, 12, 12, overlayStroke);
-        canvas.DrawText(Title, box.Left + 16, box.Top + 26, SKTextAlign.Left, titleFont, overlayAccent);
-        canvas.DrawText(line1, box.Left + 16, box.Top + 48, SKTextAlign.Left, bodyFont, overlayText);
-        canvas.DrawText(line2, box.Left + 16, box.Top + 68, SKTextAlign.Left, bodyFont, overlayText);
+    }
+
+    private void DrawOverlayText(int width, int height)
+    {
+        SKRect box = OverlayBox(width, height);
+        text.DrawAtBaseline(text.Layout(text.Bold, OverlayTitle, 20), new Vector2(box.Left + 16, box.Top + 26), Color4.FromHex("#FFC857"));
+        text.DrawAtBaseline(text.Layout(text.Regular, OverlayLine1, 14), new Vector2(box.Left + 16, box.Top + 48), Color4.White);
+        text.DrawAtBaseline(text.Layout(text.Regular, OverlayLine2, 14), new Vector2(box.Left + 16, box.Top + 68), Color4.White);
     }
 }

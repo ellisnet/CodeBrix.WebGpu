@@ -13,6 +13,7 @@ namespace CodeBrix.WebGpu.Graphics.Tests;
 /// vertices a CPU skinning of the same palette moves (per instance, in one batched draw), and a joint rotation turns
 /// the normals with the geometry.
 /// </summary>
+[Collection(nameof(RunAloneCollection))]
 public class ModelSkinningTests : IClassFixture<GraphicsGpuFixture>
 {
     private const int Size = 128;
@@ -182,34 +183,43 @@ public class ModelSkinningTests : IClassFixture<GraphicsGpuFixture>
         int arm = archer.FindNode("arm-left");
         Camera camera = FrontOf(archer, 3f);
         SceneLighting lighting = new SceneLighting();
-        long allocated = -1;
+        int round = 0;
 
-        //Act
-        for (int round = 0; round < 4; round++)
+        long Round()
         {
+            long bytes;
             using GraphicsFrame frame = gpu.Context.BeginFrame();
             using (RenderPass pass = frame.BeginRenderPass(target.View, Color4.Black))
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                renderer.Begin(pass, camera, lighting);
-                for (int index = 0; index < instances.Length; index++)
+                bytes = ZeroAllocation.Measure(() =>
                 {
-                    if (index % 2 == 0)
+                    renderer.Begin(pass, camera, lighting);
+                    for (int index = 0; index < instances.Length; index++)
                     {
-                        NodeTransform local = instances[index].GetLocalTransform(arm);
-                        local.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, round + index);
-                        instances[index].SetLocalTransform(arm, local);
+                        if (index % 2 == 0)
+                        {
+                            NodeTransform local = instances[index].GetLocalTransform(arm);
+                            local.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, round + index);
+                            instances[index].SetLocalTransform(arm, local);
+                        }
+
+                        renderer.Draw(instances[index]);
                     }
 
-                    renderer.Draw(instances[index]);
-                }
-
-                renderer.End();
-                allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    renderer.End();
+                });
             }
 
             frame.Submit();
+            round++;
+            return bytes;
         }
+
+        //Act - three warm-up frames, then the measured ones (see ZeroAllocation)
+        Round();
+        Round();
+        Round();
+        long allocated = ZeroAllocation.Minimum(Round);
 
         //Assert
         allocated.Should().Be(0);

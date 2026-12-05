@@ -9,7 +9,10 @@ namespace CodeBrix.WebGpu.Graphics;
 /// total; the mesh renderer uses the key light only), an ambient term and an exposure. For the model renderer the
 /// ambient term is image-based by default (<see cref="Ambient" /> = <see cref="AmbientLighting.Environment" />): the
 /// <see cref="Environment" /> you set, or the context's procedural <see cref="GraphicsContext.DefaultEnvironment" />
-/// sky; <see cref="AmbientLighting.Hemisphere" /> switches to a cheap sky/ground colour gradient instead.
+/// sky; <see cref="AmbientLighting.Hemisphere" /> switches to a cheap sky/ground colour gradient instead. The model
+/// renderer also shades <see cref="LocalLights" /> (point lights and spotlights) and draws shadows of the key light
+/// (<see cref="SunShadows" />, off by default) and of up to <see cref="MaxShadowedSpotlights" /> spotlights; the mesh
+/// renderer and the skybox ignore them.
 /// </summary>
 /// <remarks>
 /// Units (model renderer): a light of intensity 1 makes a white matte surface that faces it show white, and the
@@ -21,6 +24,18 @@ public sealed class SceneLighting
 {
     /// <summary>The most directional lights the model renderer shades (the key light plus seven additional ones).</summary>
     public const int MaxDirectionalLights = 8;
+
+    /// <summary>
+    /// The most local lights (<see cref="LocalLights" />: point lights and spotlights together) the model renderer shades
+    /// in one Begin/End pair - a fixed ceiling, not a setting.
+    /// </summary>
+    public const int MaxLocalLights = 16;
+
+    /// <summary>
+    /// The most spotlights that cast shadows in one Begin/End pair of the model renderer, besides the sun
+    /// (<see cref="SpotLight.CastsShadows" />, <see cref="SpotShadows" />) - a fixed ceiling, not a setting.
+    /// </summary>
+    public const int MaxShadowedSpotlights = 4;
 
     /// <summary>The direction the key light TRAVELS (from the light into the scene). Default a sun high to the front-left.</summary>
     public Vector3 LightDirection { get; set; } = Vector3.Normalize(new Vector3(-0.4f, -1f, -0.5f));
@@ -36,6 +51,31 @@ public sealed class SceneLighting
     /// ignored). Empty by default.
     /// </summary>
     public List<DirectionalLight> AdditionalLights { get; } = new List<DirectionalLight>();
+
+    /// <summary>
+    /// Point lights and spotlights at places in the scene (<see cref="PointLight" />, <see cref="SpotLight" />), for the
+    /// model renderer only - the mesh renderer and the skybox ignore them. Empty by default, and a lighting without them
+    /// draws exactly as before (shader variants without the local-light loop). At most <see cref="MaxLocalLights" /> are
+    /// shaded in a Begin/End pair: over that, every Begin keeps, among the lights whose reach (the sphere of their range)
+    /// gets into the camera's view, those that matter most to it (<see cref="LocalLight.Importance" />: brightness over the
+    /// squared distance from the camera) and skips the rest for that pair. Read at every Begin, so lights can move from
+    /// frame to frame.
+    /// </summary>
+    public List<LocalLight> LocalLights { get; } = new List<LocalLight>();
+
+    /// <summary>
+    /// The shadow of the key light (the sun) in the model renderer: OFF by default (<see cref="SunShadowSettings.Enabled" />
+    /// false), and a lighting without shadows draws exactly as before. Switch it on over a region with
+    /// <c>lighting.SunShadows = SunShadowSettings.Covering(min, max)</c>. Null counts as off. The mesh renderer and the
+    /// skybox ignore it.
+    /// </summary>
+    public SunShadowSettings SunShadows { get; set; } = new SunShadowSettings();
+
+    /// <summary>
+    /// The settings of the spotlights' shadows in the model renderer (map size, softness, strength); a spotlight casts only
+    /// with <see cref="SpotLight.CastsShadows" />. Null counts as the defaults.
+    /// </summary>
+    public SpotShadowSettings SpotShadows { get; set; } = new SpotShadowSettings();
 
     /// <summary>
     /// The ambient light (linear). For the mesh renderer it is added everywhere; for the model renderer it is the

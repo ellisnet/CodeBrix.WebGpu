@@ -119,7 +119,11 @@ public sealed class ModelAnimation
     /// <summary>The length in seconds (the last key time of any channel).</summary>
     public float Duration { get; }
 
-    /// <summary>The channels (node-property channels only; KHR_animation_pointer channels are skipped).</summary>
+    /// <summary>
+    /// The channels: every channel that drives a node's translation, rotation, scale or morph weights, including
+    /// KHR_animation_pointer channels whose pointer names one of those (<c>/nodes/{i}/rotation</c>). Channels that target
+    /// anything else (materials, cameras, lights...) or a node the document does not have are left out with a warning.
+    /// </summary>
     public IReadOnlyList<ModelAnimationChannel> Channels => ChannelArray;
 
     /// <summary>The channels as an array (shared, never written).</summary>

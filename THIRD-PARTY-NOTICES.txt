@@ -102,19 +102,24 @@ are covered below.
      public-domain 3D models and an HDRI, listed with their credits in
      section 6 below.
 
-  7. THE SAMPLES. samples/WebGpuModelViewer and samples/WebGpuModelViewer.Android
-     (which links the desktop sample's sources and models) are not part of any
-     package. They reference the NuGet packages
-     CodeBrix.Graphics3D.Gltf2.MitLicenseForever, CodeBrix.Sdl3.ZlibLicenseForever,
-     SkiaSharp and SkiaSharp.NativeAssets.* (each under its own licence,
-     reaching the samples through NuGet), and include a few public-domain 3D
-     models, listed with their credits in section 5 below.
+  7. THE SAMPLES. samples/WebGpuModelViewer, samples/WebGpuModelViewer.Android
+     (which links the desktop sample's sources, models and fonts),
+     samples/WebGpuGraphicsDemo and samples/VenusMusicVideo are not part of any
+     package. They reference NuGet packages - CodeBrix.Graphics3D.Gltf2.MitLicenseForever,
+     CodeBrix.Sdl3.ZlibLicenseForever, SkiaSharp and SkiaSharp.NativeAssets.*,
+     CodeBrix.Imaging.Drawing.ApacheLicenseForever (or its NoSkia flavour) in
+     the graphics demo, CodeBrix.Audio.MitLicenseForever in the Venus sample -
+     each under its own licence, reaching the samples through NuGet; they
+     include a few public-domain 3D models, listed with their credits in
+     section 5 below, and fonts under the SIL Open Font License 1.1, listed in
+     section 5a.
 
   8. THE TEST PROJECTS are not part of any package. Besides the projects of
      this repository they reference xunit.v3, xunit.runner.visualstudio,
      Microsoft.NET.Test.Sdk, SilverAssertions.ApacheLicenseForever and
      SkiaSharp.NativeAssets.Linux as NuGet packages (each under its own
-     licence) and include the public-domain models and HDRI of section 6.
+     licence) and include the public-domain models and HDRI of section 6 and
+     two fonts under the SIL Open Font License 1.1 (section 6a).
 
 wgpu-native is offered under "MIT OR Apache-2.0"; this repository uses it under
 the MIT License. webgpu-headers is BSD-3-Clause. Both are compatible with this
@@ -232,12 +237,18 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-5. 3D models in samples/WebGpuModelViewer/Assets (CC0 1.0 Universal)
+5. 3D models in samples/WebGpuModelViewer/Assets and
+   samples/WebGpuGraphicsDemo/Assets (CC0 1.0 Universal)
    https://creativecommons.org/publicdomain/zero/1.0/
 ================================================================================
 
-The sample copies only the models it uses; each pack's own licence file sits
-beside its models.
+Each sample copies only the models it uses; each pack's own licence file sits
+beside its models. samples/WebGpuGraphicsDemo/Assets holds a subset of the
+Cube Pets and Survival Kit files listed below (cube-pets/: animal-fox,
+animal-dog, animal-cat, animal-panda, animal-bunny, animal-pig and
+Textures/colormap.png; survival-kit/: tree, tree-tall, tree-autumn, rock-a,
+rock-b, rock-c, barrel, chest, campfire-pit, fence, patch-grass-large and
+Textures/colormap.png), each pack with its licence file.
 
   Cube Pets - created and distributed by Kenney (www.kenney.nl).
     Assets/cube-pets/: animal-cat, animal-dog, animal-fox, animal-pig,
@@ -258,6 +269,35 @@ beside its models.
 All three packs are dedicated to the public domain under Creative Commons Zero
 (CC0): they may be used for personal, educational and commercial purposes, and
 credit is appreciated but not required. Thank you, Kenney.
+
+================================================================================
+5a. Fonts in the samples (SIL Open Font License 1.1)
+   https://openfontlicense.org
+================================================================================
+
+The samples draw their text from font files they carry (never a system font).
+They are sample assets only, never part of a package. Each font file and its
+licence file were copied unchanged from the CodeBrix.Platform.Fonts
+repositories (the licence's words unchanged; stored with LF line endings, as
+this repository stores every text file), and each OFL.txt sits beside its
+fonts:
+
+  Roboto Regular and Roboto Bold - Copyright 2011 The Roboto Project Authors
+    (https://github.com/googlefonts/roboto-classic). From
+    CodeBrix.Platform.Fonts.Roboto.
+    samples/WebGpuGraphicsDemo/Assets/fonts-roboto/,
+    samples/WebGpuModelViewer/Assets/fonts-roboto/ and
+    samples/VenusMusicVideo/assets/fonts-roboto/: Roboto-Regular.ttf,
+    Roboto-Bold.ttf. Licence: OFL.txt in each folder.
+
+  Roboto Mono Bold - Copyright 2015 The Roboto Mono Project Authors
+    (https://github.com/googlefonts/robotomono). From
+    CodeBrix.Platform.Fonts.RobotoMono (its OFL-Roboto.txt).
+    samples/WebGpuModelViewer/Assets/fonts-roboto-mono/RobotoMono-Bold.ttf.
+    Licence: samples/WebGpuModelViewer/Assets/fonts-roboto-mono/OFL.txt.
+
+The fonts are used unmodified, under their own names; the full licence text is
+in each OFL.txt.
 
 ================================================================================
 6. 3D models and an HDRI in tests/CodeBrix.WebGpu.Graphics.Tests/Assets (CC0 1.0 Universal)
@@ -293,6 +333,31 @@ beside its models. None of them is part of a package.
 
 All five are dedicated to the public domain under Creative Commons Zero (CC0).
 Thank you, Kenney, and thank you, Poly Haven.
+
+================================================================================
+6a. Fonts in tests/CodeBrix.WebGpu.Graphics.Tests/Assets (SIL Open Font License 1.1)
+   https://openfontlicense.org
+================================================================================
+
+The Graphics tests read two fonts from their bytes (the text tests). They are
+test assets only, never part of a package. Each font file and its licence file
+were copied unchanged from the CodeBrix.Platform.Fonts repositories (the
+licence's words unchanged; stored with LF line endings, as this repository
+stores every text file), and each OFL.txt sits beside its font:
+
+  Roboto Regular - Copyright 2011 The Roboto Project Authors
+    (https://github.com/googlefonts/roboto-classic). From
+    CodeBrix.Platform.Fonts.Roboto. Assets/fonts-roboto/Roboto-Regular.ttf.
+    Licence: Assets/fonts-roboto/OFL.txt (SIL Open Font License 1.1).
+
+  Open Sans Regular - Copyright 2020 The Open Sans Project Authors
+    (https://github.com/googlefonts/opensans), with Reserved Font Name
+    "Open Sans". From CodeBrix.Platform.Fonts.OpenSans.
+    Assets/fonts-open-sans/OpenSans-Regular.ttf. Licence:
+    Assets/fonts-open-sans/OFL.txt (SIL Open Font License 1.1).
+
+The fonts are used unmodified, under their own names; the full licence text is
+in each OFL.txt.
 
 ================================================================================
 7. Tone-mapping curves in CodeBrix.WebGpu.Graphics

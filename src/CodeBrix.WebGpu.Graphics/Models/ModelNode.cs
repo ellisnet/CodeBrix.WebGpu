@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 
 namespace CodeBrix.WebGpu.Graphics;
 
@@ -67,6 +68,21 @@ public sealed class ModelNode
 
     /// <summary>The name, or null.</summary>
     public string Name { get; }
+
+    /// <summary>
+    /// The node's glTF <c>extras</c> as compact JSON text (object members in ordinal order, as the Rust side's
+    /// <c>node_extras</c> gives them), or null when the node has none or <c>"extras": null</c>. Any JSON kind is kept
+    /// (object, array, string, number, boolean). Applications put game data here (a door's key, a spawn point's
+    /// team); the renderer never reads it.
+    /// </summary>
+    public string ExtrasJson { get; internal set; }
+
+    /// <summary>
+    /// The node's extras as a new, detached <see cref="JsonNode" /> parsed from <see cref="ExtrasJson" /> on every call
+    /// (changing it changes nothing in the model), or null when the node has no extras.
+    /// </summary>
+    /// <returns>The extras, or null.</returns>
+    public JsonNode ParseExtras() => ExtrasJson == null ? null : JsonNode.Parse(ExtrasJson);
 
     /// <summary>The parent node index, or -1 for a root.</summary>
     public int Parent { get; internal set; } = -1;

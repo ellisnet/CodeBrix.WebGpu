@@ -27,6 +27,16 @@
   </ItemGroup>
 
   <!--
+    TEMPORARY: local feed until CodeBrix.Imaging is published. CodeBrix.WebGpu.Graphics pins an unpublished
+    CodeBrix.Imaging.ApacheLicenseForever built from source; every project that restores that pin carries this same
+    block. Once Imaging is published, follow MAINTAINER-README.txt (VERSIONS AND DEPENDENCY PINS, TEMPORARY IMAGING
+    PIN): pin the published version and delete every block marked "TEMPORARY: local feed".
+  -->
+  <PropertyGroup Condition="Exists('$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed')">
+    <RestoreAdditionalProjectSources>$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <!--
     Small CC0 glTF models and their textures (Kenney, Poly Haven) for the model-loading tests, copied to the output
     under Assets/. Credits: THIRD-PARTY-NOTICES.txt at the repository root and the LICENSE file beside each set.
   -->

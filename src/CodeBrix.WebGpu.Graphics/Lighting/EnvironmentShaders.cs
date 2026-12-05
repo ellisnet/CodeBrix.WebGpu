@@ -298,11 +298,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-    /// <summary>The tone-map pass: exposure, an operator, then sRGB encoding for UNORM targets (params.z = 1).</summary>
+    /// <summary>
+    /// The tone-map pass: exposure, an operator, then sRGB encoding for UNORM targets (params.z = 1); with params.w = 1
+    /// (preserve alpha) the source is read as premultiplied colour and the result premultiplied again; the source is
+    /// mapped onto the viewport row (the pass's viewport, or the whole target). Copied verbatim from the WebPlatform
+    /// graphics crate's tone_map.wgsl, the master copy.
+    /// </summary>
     public const string ToneMap = @"
 struct Params {
     params: vec4<f32>,
     source: vec4<f32>,
+    // The rectangle the source is mapped onto: left, top, 1 / width, 1 / height (target pixels).
+    viewport: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> tone: Params;
@@ -363,9 +370,17 @@ fn pbr_neutral(input: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let uv = position.xy * tone.source.zw;
+    let uv = (position.xy - tone.viewport.xy) * tone.viewport.zw;
     let sampled = textureSampleLevel(hdr, hdr_sampler, uv, 0.0);
-    let exposed = max(sampled.rgb * tone.params.x, vec3<f32>(0.0));
+    // PRESERVE ALPHA (params.w): the source holds premultiplied colour; the curve is applied to
+    // the straight colour and the result premultiplied again, so edges and see-through parts
+    // keep their colour, and the pipeline blends it over what lies below.
+    let preserve = tone.params.w > 0.5;
+    if (preserve && sampled.a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let straight = select(sampled.rgb, sampled.rgb / max(sampled.a, 1e-6), preserve);
+    let exposed = max(straight * tone.params.x, vec3<f32>(0.0));
     var mapped: vec3<f32>;
     switch u32(tone.params.y) {
         case 0u: { mapped = aces_fitted(exposed); }
@@ -375,10 +390,14 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         default: { mapped = min(exposed, vec3<f32>(1.0)); }
     }
     mapped = clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0));
+    var display = mapped;
     if (tone.params.z > 0.5) {
-        return vec4<f32>(encode_srgb(mapped), sampled.a);
+        display = encode_srgb(mapped);
     }
-    return vec4<f32>(mapped, sampled.a);
+    if (preserve) {
+        return vec4<f32>(display * sampled.a, sampled.a);
+    }
+    return vec4<f32>(display, sampled.a);
 }
 ";
 }

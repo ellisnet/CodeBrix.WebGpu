@@ -1,12 +1,13 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using CodeBrix.WebGpu.Native;
 using SilverAssertions;
 using Xunit;
 
 namespace CodeBrix.WebGpu.Graphics.Tests;
 
-/// <summary>Render pass commands: indirect and multi-draws, blend constant, stencil reference, immediates, debug groups, wrapped passes.</summary>
+/// <summary>Render pass commands: indirect and multi-draws, blend constant, stencil reference, immediates, debug groups, wrapped passes, depth-only passes.</summary>
 public class RenderPassTests : IClassFixture<FeatureGpuFixture>
 {
     private const string VertexColorQuad = @"
@@ -392,5 +393,84 @@ public class RenderPassTests : IClassFixture<FeatureGpuFixture>
         }
 
         frame.Submit();
+    }
+
+    [Fact]
+    public void a_depth_only_pass_writes_one_layer_of_a_depth_array()
+    {
+        //Arrange - a two-layer Depth32Float array; a full-screen triangle at depth 0.25 into layer 1, layer 0 only cleared
+        gpu.RequireDevice();
+        GraphicsContext context = gpu.Context;
+        using GpuTexture array = context.CreateTextureArray(8, 8, 2, TextureFormat.Depth32Float, TextureUsage.RenderAttachment | TextureUsage.TextureBinding | TextureUsage.CopySrc, 1, "depth array");
+        using GpuTexture layer0 = array.CreateLayerView(0);
+        using GpuTexture layer1 = array.CreateLayerView(1);
+        using GpuShader shader = context.CreateShader("@vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { let p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0)); return vec4<f32>(p[i], 0.25, 1.0); }", "depth only");
+        using GpuRenderPipeline pipeline = context.CreateRenderPipeline(shader).WithVertexEntry("vs_main").WithoutFragment().WithDepth(TextureFormat.Depth32Float, DepthPreset.ReadWrite).Build();
+        RenderTargetView target = RenderTargetView.FromDepth(layer1);
+
+        //Act
+        using (GraphicsFrame frame = context.BeginFrame())
+        {
+            using (frame.BeginRenderPass(RenderTargetView.FromDepth(layer0), null, 0.75f))
+            {
+            }
+
+            using (RenderPass pass = frame.BeginRenderPass(target, Color4.Red, 1f))
+            {
+                pass.SetPipeline(pipeline);
+                pass.Draw(3);
+            }
+
+            frame.Submit();
+        }
+
+        float[] first = MemoryMarshal.Cast<byte, float>(layer0.ReadPixels()).ToArray();
+        float[] second = MemoryMarshal.Cast<byte, float>(layer1.ReadPixels()).ToArray();
+
+        //Assert
+        context.TakeErrors().Should().BeEmpty();
+        target.HasColor.Should().BeFalse();
+        target.HasDepth.Should().BeTrue();
+        target.Formats.Should().Be(new TargetFormats(TextureFormat.Undefined, TextureFormat.Depth32Float, 1));
+        target.ToString().Should().Be("8x8 depth only + Depth32Float");
+        first.Should().OnlyContain(depth => depth == 0.75f);
+        second.Should().OnlyContain(depth => depth == 0.25f);
+    }
+
+    [Fact]
+    public void a_depth_only_target_refuses_colour_pipelines_and_colour_textures()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        GraphicsContext context = gpu.Context;
+        using GpuTexture depth = context.CreateDepthTexture(4, 4);
+        using GpuTexture color = context.CreateTexture2D(4, 4, TextureFormat.RGBA8Unorm, TextureUsage.RenderAttachment | TextureUsage.TextureBinding, 1, "colour");
+        using GpuTexture sampledOnly = context.CreateTexture2D(4, 4, TextureFormat.Depth32Float, TextureUsage.TextureBinding, 1, "sampled depth");
+        using GpuShader shader = context.CreateShader(VertexColorQuad, "quad");
+        using GpuRenderPipeline colourPipeline = context.CreateRenderPipeline(shader)
+            .WithVertexBuffer(VertexLayout.Describe().Add(VertexFormat.Float32x2, 0).Build(8))
+            .WithColorTarget(TextureFormat.RGBA8Unorm)
+            .WithDepth(TextureFormat.Depth32Float, DepthPreset.ReadWrite)
+            .Build();
+        Action fromColour = () => RenderTargetView.FromDepth(color);
+        Action fromSampledOnly = () => RenderTargetView.FromDepth(sampledOnly);
+
+        //Act
+        string message = null;
+        using (GraphicsFrame frame = context.BeginFrame())
+        {
+            using (RenderPass pass = frame.BeginRenderPass(RenderTargetView.FromDepth(depth), null, 1f))
+            {
+                pass.TrySetPipeline(colourPipeline, out message).Should().BeFalse();
+            }
+
+            frame.Submit();
+        }
+
+        //Assert
+        fromColour.Should().Throw<ArgumentException>().Which.Message.Should().Contain("not a depth format");
+        fromSampledOnly.Should().Throw<ArgumentException>().Which.Message.Should().Contain("RenderAttachment");
+        message.Should().Contain("no colour (a depth-only target)");
+        context.TakeErrors().Should().BeEmpty();
     }
 }

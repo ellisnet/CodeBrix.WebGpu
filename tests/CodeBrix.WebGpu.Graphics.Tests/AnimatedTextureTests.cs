@@ -12,6 +12,7 @@ using RectangleF = System.Drawing.RectangleF;
 namespace CodeBrix.WebGpu.Graphics.Tests;
 
 /// <summary>Animated textures from in-test animated GIF and JPEG XL files and from frame lists: timing, loop modes, storage, drawing.</summary>
+[Collection(nameof(RunAloneCollection))]
 public class AnimatedTextureTests : IClassFixture<GraphicsGpuFixture>
 {
     private static readonly Rgba32[] Colors = { new Rgba32(255, 0, 0, 255), new Rgba32(0, 255, 0, 255), new Rgba32(0, 0, 255, 255) };
@@ -166,10 +167,12 @@ public class AnimatedTextureTests : IClassFixture<GraphicsGpuFixture>
         texture.GetFrameTexture(TimeSpan.Zero);
 
         //Act
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int sum = 0;
-        for (int index = 0; index < 1000; index++) sum += texture.GetFrameTexture(TimeSpan.FromMilliseconds(index * 7)).Width;
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = ZeroAllocation.MinimumOf(() =>
+        {
+            sum = 0;
+            for (int index = 0; index < 1000; index++) sum += texture.GetFrameTexture(TimeSpan.FromMilliseconds(index * 7)).Width;
+        });
 
         //Assert
         sum.Should().Be(4000);
@@ -249,10 +252,12 @@ public class AnimatedTextureTests : IClassFixture<GraphicsGpuFixture>
             texture.GetFrameTexture(TimeSpan.Zero);
 
             //Act
-            long before = GC.GetAllocatedBytesForCurrentThread();
             int sum = 0;
-            for (int index = 0; index < 1000; index++) sum += texture.GetFrameTexture(TimeSpan.FromMilliseconds(index * 7)).Width;
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            long allocated = ZeroAllocation.MinimumOf(() =>
+            {
+                sum = 0;
+                for (int index = 0; index < 1000; index++) sum += texture.GetFrameTexture(TimeSpan.FromMilliseconds(index * 7)).Width;
+            });
 
             //Assert
             texture.Label.Should().Be("spinner.jxl");

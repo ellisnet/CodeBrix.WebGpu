@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using CodeBrix.WebGpu.Native;
 using SilverAssertions;
 using Xunit;
@@ -123,6 +124,59 @@ struct Tint { color: vec4<f32> };
 
         //Assert
         act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void CheckParts_allows_a_fragment_stage_without_a_colour_target_only_with_depth()
+    {
+        RenderPipelineBuilder.CheckParts(true, 0, true, "shadow").Should().BeNull("depth-only with a discarding fragment stage");
+        RenderPipelineBuilder.CheckParts(false, 0, true, null).Should().BeNull("depth-only without a fragment stage");
+        RenderPipelineBuilder.CheckParts(true, 0, false, "quad").Should().Contain("'quad' has a fragment stage but neither a colour target nor depth");
+        RenderPipelineBuilder.CheckParts(true, 1, false, null).Should().BeNull();
+    }
+
+    [Fact]
+    public void Depth_only_pipeline_keeps_a_discarding_fragment_stage()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        const string Cutout = @"
+@vertex fn vs_main(@location(0) position: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(position, 0.5, 1.0); }
+@fragment fn fs_main(@builtin(position) p: vec4<f32>) { if (p.x < 8.0) { discard; } }
+";
+        using GpuShader shader = gpu.Context.CreateShader(Cutout, "cutout");
+
+        //Act
+        using GpuRenderPipeline pipeline = gpu.Context.CreateRenderPipeline(shader).WithVertexBuffer<Vector2>().WithDepth(TextureFormat.Depth32Float).WithLabel("cutout").Build();
+
+        //Assert
+        pipeline.ColorFormats.Should().BeEmpty();
+        pipeline.DepthFormat.Should().Be(TextureFormat.Depth32Float);
+    }
+
+    [Fact]
+    public void WithSampleCount_accepts_any_positive_count_and_refuses_less_than_one()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        using GpuShader shader = gpu.Context.CreateShader(Triangle);
+
+        //Act
+        using GpuRenderPipeline four = gpu.Context.CreateRenderPipeline(shader).WithVertexBuffer<Vector2>().WithColorTarget(TextureFormat.RGBA8Unorm).WithSampleCount(4).Build();
+
+        //Assert - counts other than 1 and 4 reach WebGPU, which validates them when the pipeline is built.
+        four.SampleCount.Should().Be(4);
+        foreach (int passedOn in new[] { 1, 2, 8, 16 })
+        {
+            Action accept = () => gpu.Context.CreateRenderPipeline(shader).WithLabel("p").WithSampleCount(passedOn);
+            accept.Should().NotThrow();
+        }
+
+        foreach (int refused in new[] { 0, -4 })
+        {
+            Action act = () => gpu.Context.CreateRenderPipeline(shader).WithLabel("p").WithSampleCount(refused);
+            act.Should().Throw<ArgumentOutOfRangeException>().Which.Message.Should().Contain("cannot draw with " + refused + " samples per pixel");
+        }
     }
 
     [Fact]

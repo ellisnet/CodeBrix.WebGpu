@@ -92,6 +92,22 @@ public class PackageContentTests
     }
 
     [Fact]
+    public void package_carries_no_font_files()
+    {
+        //Arrange - the text tests and the samples carry OFL fonts; none of them may ship in the package
+        string package = PackageUnderTest();
+        string[] fontExtensions = { ".ttf", ".otf", ".ttc", ".woff", ".woff2" };
+
+        //Act
+        using ZipArchive zip = ZipFile.OpenRead(package);
+        string[] entries = zip.Entries.Select(entry => entry.FullName).ToArray();
+
+        //Assert
+        entries.Should().NotContain(name => fontExtensions.Any(extension => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)));
+        entries.Should().NotContain(name => Path.GetFileName(name).StartsWith("OFL", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void package_depends_on_native_imaging_and_gltf2_only()
     {
         //Arrange
@@ -109,7 +125,7 @@ public class PackageContentTests
         //Assert
         dependencies.Select(dependency => dependency.Id).Should().BeEquivalentTo(new[] { "CodeBrix.WebGpu.Native.MitLicenseForever", "CodeBrix.Imaging.ApacheLicenseForever", "CodeBrix.Graphics3D.Gltf2.MitLicenseForever" });
         dependencies.Single(dependency => dependency.Id == "CodeBrix.WebGpu.Native.MitLicenseForever").Version.Should().Be(LibraryMetadata("CodeBrix.WebGpu.Native.PackageVersion"));
-        dependencies.Single(dependency => dependency.Id == "CodeBrix.Imaging.ApacheLicenseForever").Version.Should().Be("1.0.290.858");
+        dependencies.Single(dependency => dependency.Id == "CodeBrix.Imaging.ApacheLicenseForever").Version.Should().Be("1.0.335.1234");
         dependencies.Single(dependency => dependency.Id == "CodeBrix.Graphics3D.Gltf2.MitLicenseForever").Version.Should().Be("1.0.290.996");
     }
 

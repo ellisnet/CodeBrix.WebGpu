@@ -57,6 +57,9 @@ public sealed unsafe partial class GpuTexture : GraphicsResource
     /// </summary>
     public int ViewLayer { get; internal set; }
 
+    /// <summary>True for a <see cref="CreateLayerView" /> texture: its view shows ONE layer as a 2D texture, whatever <see cref="DepthOrArrayLayers" /> of the texture behind it says.</summary>
+    internal bool IsLayerView { get; init; }
+
     /// <summary>A render target over mip level 0 of this (colour) texture.</summary>
     /// <returns>The target.</returns>
     public RenderTargetView AsRenderTarget() => new RenderTargetView(View, Format, Width, Height);

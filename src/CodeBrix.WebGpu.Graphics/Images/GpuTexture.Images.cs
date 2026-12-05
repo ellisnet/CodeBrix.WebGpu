@@ -116,7 +116,41 @@ public sealed unsafe partial class GpuTexture
         }
 
         Native.WebGpu.TextureAddRef(Handle);
-        return new GpuTexture(Context, Handle, view, Width, Height, Format, MipLevelCount, Usage, true, label ?? (Label == null ? null : Label + " layer " + layer)) { ViewLayer = layer };
+        return new GpuTexture(Context, Handle, view, Width, Height, Format, MipLevelCount, Usage, true, label ?? (Label == null ? null : Label + " layer " + layer)) { ViewLayer = layer, IsLayerView = true };
+    }
+
+    /// <summary>
+    /// A 2D-array view of every layer as its own <see cref="GpuTexture" /> (also for a texture of ONE layer, whose default
+    /// view is 2D), for <c>texture_2d_array</c> / <c>texture_depth_2d_array</c> bindings such as the model renderer's
+    /// shadow-map placeholders. Holds its own reference on the texture.
+    /// </summary>
+    /// <param name="label">A label, or null.</param>
+    /// <returns>The view texture (<see cref="IsWrapped" /> is true).</returns>
+    /// <exception cref="GraphicsException">WebGPU rejected the view.</exception>
+    internal GpuTexture CreateArrayView(string label = null)
+    {
+        ThrowIfDisposed();
+        TextureViewDescriptor descriptor = new TextureViewDescriptor
+        {
+            Format = Format,
+            Dimension = TextureViewDimension.Dimension2DArray,
+            BaseMipLevel = 0,
+            MipLevelCount = (uint)MipLevelCount,
+            BaseArrayLayer = 0,
+            ArrayLayerCount = (uint)DepthOrArrayLayers,
+            Aspect = TextureAspect.All,
+        };
+        Context.BeginGuard();
+        TextureView view = Native.WebGpu.TextureCreateView(Handle, &descriptor);
+        string error = Context.EndGuard();
+        if (error != null || view.IsNull)
+        {
+            if (!view.IsNull) Native.WebGpu.TextureViewRelease(view);
+            throw new GraphicsException("The array view could not be created: " + (error ?? "wgpuTextureCreateView returned null."));
+        }
+
+        Native.WebGpu.TextureAddRef(Handle);
+        return new GpuTexture(Context, Handle, view, Width, Height, Format, MipLevelCount, Usage, true, label ?? (Label == null ? null : Label + " array"));
     }
 
     /// <summary>

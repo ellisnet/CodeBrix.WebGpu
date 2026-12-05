@@ -30,6 +30,9 @@ internal sealed class AssetLocator
     /// <summary>The song.</summary>
     public string SongPath => Path.Combine(AssetFolder, "music.mp3");
 
+    /// <summary>The fonts of the video's and the preview's text (Roboto, with its licence file).</summary>
+    public string FontFolder => Path.Combine(AssetFolder, "fonts-roboto");
+
     /// <summary>The flight choreography.</summary>
     public string FlightPath => Path.Combine(AssetFolder, "flight.json");
 

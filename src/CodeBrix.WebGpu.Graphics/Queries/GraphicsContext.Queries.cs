@@ -89,6 +89,20 @@ public sealed unsafe partial class GraphicsContext
     }
 
     /// <summary>
+    /// Creates a <see cref="FrameTimer" />: CPU time per frame, and GPU time per marked pass where the device has
+    /// <see cref="FeatureName.TimestampQuery" /> (it never waits for the GPU). A device without the feature still gets a
+    /// timer, whose GPU values are "not available".
+    /// </summary>
+    /// <param name="options">The settings, or null for the defaults.</param>
+    /// <returns>The timer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="FrameTimerOptions.MaxPasses" /> is outside 1 to <see cref="FrameTimer.MaxPasses" />.</exception>
+    public FrameTimer CreateFrameTimer(FrameTimerOptions options = null)
+    {
+        ThrowIfDisposed();
+        return new FrameTimer(this, options);
+    }
+
+    /// <summary>
     /// Creates a GPU timer with <paramref name="capacity" /> slots, each measuring one span (a pass, or anything between
     /// two timestamp writes) in milliseconds. Needs <see cref="FeatureName.TimestampQuery" />.
     /// </summary>

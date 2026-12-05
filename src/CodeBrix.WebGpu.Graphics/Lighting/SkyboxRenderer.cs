@@ -29,7 +29,7 @@ namespace CodeBrix.WebGpu.Graphics;
 /// </remarks>
 public sealed class SkyboxRenderer : GraphicsResource
 {
-    private readonly Dictionary<(TextureFormat Color, TextureFormat Depth), GpuRenderPipeline> pipelines = new Dictionary<(TextureFormat, TextureFormat), GpuRenderPipeline>();
+    private readonly Dictionary<TargetFormats, GpuRenderPipeline> pipelines = new Dictionary<TargetFormats, GpuRenderPipeline>();
     private readonly Dictionary<EnvironmentMap, GpuBindGroup> groups = new Dictionary<EnvironmentMap, GpuBindGroup>();
     private readonly List<EnvironmentMap> stale = new List<EnvironmentMap>();
     private readonly GpuShader shader;
@@ -126,7 +126,7 @@ public sealed class SkyboxRenderer : GraphicsResource
         uniforms.WriteValue(in data, (ulong)(slot * slotSize));
         Span<uint> offset = stackalloc uint[1] { (uint)(slot * slotSize) };
         slot++;
-        renderPass.SetPipeline(Pipeline(target.ColorFormat, target.DepthFormat));
+        renderPass.SetPipeline(Pipeline(target.Formats));
         renderPass.SetBindGroup(0, Group(environment), offset);
         renderPass.Draw(3);
         DrawCount++;
@@ -179,16 +179,18 @@ public sealed class SkyboxRenderer : GraphicsResource
         return group;
     }
 
-    private GpuRenderPipeline Pipeline(TextureFormat color, TextureFormat depth)
+    /// <summary>The pipeline for a target's formats and sample count (one per combination, kept).</summary>
+    private GpuRenderPipeline Pipeline(TargetFormats formats)
     {
-        if (pipelines.TryGetValue((color, depth), out GpuRenderPipeline pipeline)) return pipeline;
+        if (pipelines.TryGetValue(formats, out GpuRenderPipeline pipeline)) return pipeline;
         RenderPipelineBuilder builder = Context.CreateRenderPipeline(shader)
-            .WithLabel("skybox " + color)
-            .WithColorTarget(color)
+            .WithLabel("skybox " + formats.Color + (formats.IsMultisampled ? " x" + formats.SampleCount : string.Empty))
+            .WithColorTarget(formats.Color)
+            .WithSampleCount(formats.SampleCount)
             .WithBindGroupLayouts(layout);
-        if (depth != TextureFormat.Undefined) builder.WithDepth(depth, DepthPreset.ReadOnly);
+        if (formats.HasDepth) builder.WithDepth(formats.Depth, DepthPreset.ReadOnly);
         pipeline = builder.Build();
-        pipelines[(color, depth)] = pipeline;
+        pipelines[formats] = pipeline;
         return pipeline;
     }
 }

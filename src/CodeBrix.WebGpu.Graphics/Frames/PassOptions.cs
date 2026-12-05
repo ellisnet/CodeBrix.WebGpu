@@ -63,7 +63,11 @@ public struct RenderPassOptions
     /// <summary>The stencil aspect is read-only in this pass. Default false.</summary>
     public bool StencilReadOnly { get; set; }
 
-    /// <summary>A single-sample view the multisampled colour attachment is resolved into at the end of the pass, or null.</summary>
+    /// <summary>
+    /// A single-sample view the multisampled colour attachment is resolved into at the end of the pass, or null. A
+    /// multisampled <see cref="RenderTargetView" /> names its own <see cref="RenderTargetView.ResolveView" />; this one
+    /// wins when both are set.
+    /// </summary>
     public TextureView ResolveTarget { get; set; }
 
     /// <summary>

@@ -69,8 +69,9 @@ internal static class TestGltf
     /// <param name="material">The material.</param>
     /// <param name="geometry">The geometry.</param>
     /// <param name="translation">The node translation.</param>
+    /// <param name="parent">The parent node, or null for a node of the scene's root.</param>
     /// <returns>The primitive (for morph targets).</returns>
-    public static Gltf.MeshPrimitive AddMesh(Gltf.ModelRoot root, string name, Gltf.Material material, Geometry geometry, Vector3 translation = default)
+    public static Gltf.MeshPrimitive AddMesh(Gltf.ModelRoot root, string name, Gltf.Material material, Geometry geometry, Vector3 translation = default, Gltf.Node parent = null)
     {
         Gltf.Mesh mesh = root.CreateMesh(name);
         Gltf.MeshPrimitive primitive = mesh.CreatePrimitive();
@@ -81,7 +82,7 @@ internal static class TestGltf
         if (geometry.Colors != null) Gltf.Toolkit.WithVertexAccessor(primitive, "COLOR_0", geometry.Colors);
         Gltf.Toolkit.WithIndicesAccessor(primitive, Gltf.PrimitiveType.TRIANGLES, geometry.Indices);
         Gltf.Toolkit.WithMaterial(primitive, material);
-        Gltf.Node node = root.UseScene(0).CreateNode(name);
+        Gltf.Node node = parent != null ? parent.CreateNode(name) : root.UseScene(0).CreateNode(name);
         node.Mesh = mesh;
         if (translation != Vector3.Zero) node.LocalTransform = Matrix4x4.CreateTranslation(translation);
         return primitive;

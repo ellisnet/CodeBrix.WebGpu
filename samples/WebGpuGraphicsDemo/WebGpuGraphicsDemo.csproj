@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>WebGpuGraphicsDemo</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    Which CodeBrix.Imaging.Drawing flavour draws the 2D animation of the compositing scenes. The two packages are
+    either/or in one application (they define the same types in the same namespaces). The default is the Skia flavour:
+    the "drawn on the Skia canvas" route needs it, and the other two routes work with either. Build with
+    -p:DrawingFlavor=NoSkia for the fully managed flavour: that route is then left out (DRAWING_NOSKIA).
+  -->
+  <PropertyGroup>
+    <DrawingFlavor Condition="'$(DrawingFlavor)' == ''">Skia</DrawingFlavor>
+    <DefineConstants Condition="'$(DrawingFlavor)' == 'NoSkia'">$(DefineConstants);DRAWING_NOSKIA</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CodeBrix.WebGpu.Graphics\CodeBrix.WebGpu.Graphics.csproj" />
+    <ProjectReference Include="..\..\src\CodeBrix.WebGpu.Skia\CodeBrix.WebGpu.Skia.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CodeBrix.Graphics3D.Gltf2.MitLicenseForever" Version="1.0.290.996" />
+    <PackageReference Include="CodeBrix.Sdl3.ZlibLicenseForever" Version="1.0.275.85" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.153.1" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.153.1" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.153.1" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(DrawingFlavor)' != 'NoSkia'">
+    <PackageReference Include="CodeBrix.Imaging.Drawing.ApacheLicenseForever" Version="1.0.323.291" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(DrawingFlavor)' == 'NoSkia'">
+    <PackageReference Include="CodeBrix.Imaging.Drawing.NoSkia.ApacheLicenseForever" Version="1.0.323.291" />
+  </ItemGroup>
+
+  <!--
+    TEMPORARY: local feed until CodeBrix.Imaging is published. CodeBrix.WebGpu.Graphics pins an unpublished
+    CodeBrix.Imaging.ApacheLicenseForever built from source; every project that restores that pin carries this same
+    block. Once Imaging is published, follow MAINTAINER-README.txt (VERSIONS AND DEPENDENCY PINS, TEMPORARY IMAGING
+    PIN): pin the published version and delete every block marked "TEMPORARY: local feed".
+  -->
+  <PropertyGroup Condition="Exists('$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed')">
+    <RestoreAdditionalProjectSources>$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <!-- Same native-library handling as samples/WebGpuModelViewer (see the comment there). -->
+  <ItemGroup>
+    <None Remove="..\..\src\CodeBrix.WebGpu.Native\runtimes\**\*" />
+    <None Include="..\..\src\CodeBrix.WebGpu.Native\runtimes\**\*" Link="runtimes\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="_DropCommittedNativesWhenNativePackageResolved" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <_WebGpuNativePackageAsset Include="@(RuntimeTargetsCopyLocalItems->WithMetadataValue('NuGetPackageId', 'CodeBrix.WebGpu.Native.MitLicenseForever'))" />
+      <_WebGpuNativePackageAsset Include="@(NativeCopyLocalItems->WithMetadataValue('NuGetPackageId', 'CodeBrix.WebGpu.Native.MitLicenseForever'))" />
+      <_WebGpuNativePackageAsset Include="@(RuntimeCopyLocalItems->WithMetadataValue('NuGetPackageId', 'CodeBrix.WebGpu.Native.MitLicenseForever'))" />
+      <None Remove="..\..\src\CodeBrix.WebGpu.Native\runtimes\**\*" Condition="'@(_WebGpuNativePackageAsset)' != ''" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The models, the fonts and their licence files (see README.md). -->
+  <ItemGroup>
+    <None Update="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

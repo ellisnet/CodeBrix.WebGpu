@@ -119,7 +119,32 @@ public sealed unsafe partial class GraphicsContext
     /// <returns>The texture.</returns>
     /// <exception cref="ArgumentOutOfRangeException">A size or the mip count is out of range.</exception>
     /// <exception cref="GraphicsException">WebGPU rejected the texture.</exception>
-    public GpuTexture CreateTexture2D(int width, int height, TextureFormat format, TextureUsage usage, int mipLevelCount = 1, string label = null)
+    public GpuTexture CreateTexture2D(int width, int height, TextureFormat format, TextureUsage usage, int mipLevelCount = 1, string label = null) =>
+        CreateTexture2D(width, height, format, usage, mipLevelCount, 1, label);
+
+    /// <summary>
+    /// Creates a MULTISAMPLED 2D texture to render into: a render attachment (a depth format is also a texture binding,
+    /// read with <c>textureLoad</c> from a <c>texture_depth_multisampled_2d</c>; a colour one is only drawn into and
+    /// resolved from). Multisampled textures cannot be copied or read back; their passes resolve into an ordinary
+    /// texture (see <see cref="RenderTargetView.WithResolve" />). Headless targets, window surfaces and
+    /// <see cref="BeginMultisampledFrame" /> make theirs with this.
+    /// </summary>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="format">The colour or depth format.</param>
+    /// <param name="sampleCount">The samples per pixel (default 4, the one multisampled count WebGPU guarantees).</param>
+    /// <param name="label">A label, or null.</param>
+    /// <returns>The texture.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A size is out of range, or the sample count is not 4.</exception>
+    /// <exception cref="GraphicsException">WebGPU rejected the texture.</exception>
+    public GpuTexture CreateMultisampledTexture(int width, int height, TextureFormat format, int sampleCount = 4, string label = null)
+    {
+        Multisampling.CheckSampleCount(sampleCount, "a multisampled texture", nameof(sampleCount));
+        if (sampleCount == 1) throw new ArgumentOutOfRangeException(nameof(sampleCount), sampleCount, "A multisampled texture has 4 samples per pixel; for 1 use CreateRenderTexture or CreateDepthTexture.");
+        return CreateTexture2D(width, height, format, Multisampling.MultisampledUsage(format), 1, sampleCount, label ?? "multisampled " + format);
+    }
+
+    private GpuTexture CreateTexture2D(int width, int height, TextureFormat format, TextureUsage usage, int mipLevelCount, int sampleCount, string label)
     {
         ThrowIfDisposed();
         if (width < 1) throw new ArgumentOutOfRangeException(nameof(width), "The width must be at least 1.");
@@ -134,7 +159,7 @@ public sealed unsafe partial class GraphicsContext
             Size = new Extent3D { Width = (uint)width, Height = (uint)height, DepthOrArrayLayers = 1 },
             Format = format,
             MipLevelCount = (uint)mipLevelCount,
-            SampleCount = 1,
+            SampleCount = (uint)sampleCount,
         };
         BeginGuard();
         Texture texture = Native.WebGpu.DeviceCreateTexture(Device, &descriptor);

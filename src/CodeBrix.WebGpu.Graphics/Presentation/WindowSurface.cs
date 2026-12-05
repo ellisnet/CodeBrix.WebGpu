@@ -24,8 +24,18 @@ public enum SurfaceAcquireResult
 /// window's pixel size changes. With <c>withDepth</c> the surface also keeps a matching depth texture.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The native library treats a failure to create or configure a surface as fatal (the process aborts), so the
 /// library checks everything it can first: sizes, formats and present modes against the capabilities.
+/// </para>
+/// <para>
+/// MULTISAMPLING (opt-in, <see cref="SetSampleCount" />; default 1 sample): a surface texture cannot be multisampled,
+/// so with 4 samples the surface keeps a 4-sample colour texture in its format (and a 4-sample depth texture with
+/// <c>withDepth</c>) beside the surface, made at its size and remade on <see cref="Resize" />. <see cref="TryAcquire" />
+/// then hands out a multisampled target whose every pass resolves into the acquired surface texture; the library's
+/// renderers pick their 4-sample pipelines by themselves. A pass that loads (no clear colour) continues from the
+/// multisampled buffer, which is kept from frame to frame, not from the surface texture.
+/// </para>
 /// </remarks>
 public sealed unsafe class WindowSurface : GraphicsResource
 {
@@ -35,6 +45,8 @@ public sealed unsafe class WindowSurface : GraphicsResource
     private Texture currentTexture;
     private TextureView currentView;
     private GpuTexture depth;
+    private GpuTexture multiColor;
+    private GpuTexture multiDepth;
     private bool withDepth;
     private TextureFormat depthFormat = TextureFormat.Depth32Float;
 
@@ -73,8 +85,47 @@ public sealed unsafe class WindowSurface : GraphicsResource
     /// <summary>The configured height in pixels.</summary>
     public int Height { get; private set; }
 
-    /// <summary>The depth texture kept at the surface's size, or null.</summary>
-    public GpuTexture DepthTexture => depth;
+    /// <summary>The depth texture kept at the surface's size, or null (with 4 samples the multisampled one the passes use).</summary>
+    public GpuTexture DepthTexture => SampleCount > 1 ? multiDepth : depth;
+
+    /// <summary>The samples per pixel the acquired targets draw with: 1 (the default) or 4 (see the remarks).</summary>
+    public int SampleCount { get; private set; } = 1;
+
+    /// <summary>The multisampled colour texture the passes draw into with 4 samples (resolved into each acquired surface texture); null with 1.</summary>
+    public GpuTexture MultisampledColor => SampleCount > 1 ? multiColor : null;
+
+    /// <summary>
+    /// Sets the samples per pixel, 1 (the default) or 4, at any time between frames (not while a frame is acquired).
+    /// With 4 the surface keeps a multisampled colour texture (and depth) at its size; the buffers of each count are
+    /// made the first time it is used at a size and kept until the next <see cref="Resize" /> or
+    /// <see cref="ReleaseUnusedBuffers" />.
+    /// </summary>
+    /// <param name="count">1 or 4.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The count is not 1 or 4 (the setting is unchanged).</exception>
+    /// <exception cref="InvalidOperationException">A frame is acquired.</exception>
+    public void SetSampleCount(int count)
+    {
+        ThrowIfDisposed();
+        Multisampling.CheckSampleCount(count, "a window surface", nameof(count));
+        if (HasFrame) throw new InvalidOperationException("A frame is acquired; present it before changing the sample count.");
+        if (IsConfigured && Width > 0 && Height > 0) MakeBuffers(count);
+        SampleCount = count;
+    }
+
+    /// <summary>Frees the buffers of the sample count NOT in use (the multisampled ones with 1 sample, the single-sampled depth with 4).</summary>
+    public void ReleaseUnusedBuffers()
+    {
+        ThrowIfDisposed();
+        if (SampleCount > 1)
+        {
+            depth?.Dispose();
+            depth = null;
+        }
+        else
+        {
+            DisposeMultisampled();
+        }
+    }
 
     /// <summary>True between a successful <see cref="TryAcquire" /> and <see cref="Present" />.</summary>
     public bool HasFrame => !currentView.IsNull;
@@ -118,6 +169,7 @@ public sealed unsafe class WindowSurface : GraphicsResource
         Height = Math.Max(0, height);
         depth?.Dispose();
         depth = null;
+        DisposeMultisampled();
         if (Width == 0 || Height == 0)
         {
             Native.WebGpu.SurfaceUnconfigure(Handle);
@@ -142,7 +194,7 @@ public sealed unsafe class WindowSurface : GraphicsResource
             PresentMode = PresentMode,
         };
         Native.WebGpu.SurfaceConfigure(Handle, &configuration);
-        if (withDepth) depth = Context.CreateDepthTexture(Width, Height, depthFormat, "surface depth");
+        MakeBuffers(SampleCount);
     }
 
     /// <summary>
@@ -179,7 +231,9 @@ public sealed unsafe class WindowSurface : GraphicsResource
 
         currentTexture = surfaceTexture.Texture;
         currentView = Native.WebGpu.TextureCreateView(currentTexture, null);
-        target = new RenderTargetView(currentView, Format, Width, Height).WithDepth(depth);
+        target = SampleCount > 1
+            ? new RenderTargetView(multiColor.View, Format, Width, Height, TextureView.Null, TextureFormat.Undefined, SampleCount, currentView).WithDepth(multiDepth)
+            : new RenderTargetView(currentView, Format, Width, Height, TextureView.Null, TextureFormat.Undefined, 1, TextureView.Null).WithDepth(depth);
         return SurfaceAcquireResult.Ready;
     }
 
@@ -213,6 +267,35 @@ public sealed unsafe class WindowSurface : GraphicsResource
         Native.WebGpu.SurfaceCapabilitiesFreeMembers(capabilities);
     }
 
+    /// <summary>Makes the buffers a count needs at the configured size and format, keeping the other count's.</summary>
+    private void MakeBuffers(int count)
+    {
+        (int, int, TextureFormat) size = (Width, Height, Format);
+        BufferPlan plan = Multisampling.PlanBuffers(new BufferSets(depth != null, multiColor != null), size, size, count, withDepth);
+        if (plan.CreateSingle) depth = Context.CreateDepthTexture(Width, Height, depthFormat, "surface depth");
+        if (!plan.CreateMulti) return;
+        GpuTexture color = Context.CreateMultisampledTexture(Width, Height, Format, count, "surface multisampled colour");
+        try
+        {
+            multiDepth = withDepth ? Context.CreateMultisampledTexture(Width, Height, depthFormat, count, "surface multisampled depth") : null;
+        }
+        catch
+        {
+            color.Dispose();
+            throw;
+        }
+
+        multiColor = color;
+    }
+
+    private void DisposeMultisampled()
+    {
+        multiDepth?.Dispose();
+        multiColor?.Dispose();
+        multiDepth = null;
+        multiColor = null;
+    }
+
     private void ReleaseCurrent()
     {
         if (!currentView.IsNull) Native.WebGpu.TextureViewRelease(currentView);
@@ -226,6 +309,7 @@ public sealed unsafe class WindowSurface : GraphicsResource
         ReleaseCurrent();
         depth?.Dispose();
         depth = null;
+        DisposeMultisampled();
         if (!Handle.IsNull)
         {
             if (IsConfigured && Width > 0 && Height > 0) Native.WebGpu.SurfaceUnconfigure(Handle);

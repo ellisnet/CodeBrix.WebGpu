@@ -57,16 +57,22 @@ internal sealed class HudOverlay
 {
     private static readonly Color4 Panel = new Color4(0.05f, 0.07f, 0.10f, 0.62f);
     private static readonly Color4 Accent = Color4.FromHex("#FFC857");
-    private readonly GlyphAtlas glyphs;
+
+    /// <summary>The size of the HUD's text in pixels.</summary>
+    private const float TextSize = 15f;
+
+    private readonly HudText text;
+    private readonly float lineHeight;
 
     /// <summary>Creates the HUD.</summary>
-    /// <param name="context">The context.</param>
-    public HudOverlay(GraphicsContext context)
+    /// <param name="text">The text (fonts and glyph atlas).</param>
+    public HudOverlay(HudText text)
     {
-        glyphs = new GlyphAtlas(context, 15);
+        this.text = text;
+        lineHeight = MathF.Ceiling(text.MonoBold.GetMetrics(TextSize).LineHeight + 2);
     }
 
-    /// <summary>Draws the HUD.</summary>
+    /// <summary>Draws the HUD (the text is queued; <see cref="HudText.Flush" /> draws it at the end of the batch).</summary>
     /// <param name="batch">A batch between Begin and End.</param>
     /// <param name="width">The target width.</param>
     /// <param name="height">The target height.</param>
@@ -90,13 +96,13 @@ internal sealed class HudOverlay
         };
 
         float panelWidth = 0;
-        foreach (string line in lines) panelWidth = Math.Max(panelWidth, glyphs.Measure(line));
-        RectangleF panel = new RectangleF(12, 12, panelWidth + 24, (lines.Length * glyphs.LineHeight) + 16);
+        foreach (string line in lines) panelWidth = Math.Max(panelWidth, text.Layout(text.MonoBold, line, TextSize).Metrics.Width);
+        RectangleF panel = new RectangleF(12, 12, panelWidth + 24, (lines.Length * lineHeight) + 16);
         batch.FillRectangle(panel, Panel);
         batch.DrawRectangle(panel, Accent.WithAlpha(0.8f), 1.5f);
         for (int index = 0; index < lines.Length; index++)
         {
-            glyphs.Draw(batch, lines[index], new Vector2(24, 20 + (index * glyphs.LineHeight)), index == 0 ? Accent : Color4.White);
+            text.Draw(text.MonoBold, lines[index], TextSize, new Vector2(24, 21 + (index * lineHeight)), index == 0 ? Accent : Color4.White);
         }
 
         DrawGraph(batch, height, stats);
@@ -121,7 +127,7 @@ internal sealed class HudOverlay
 
         float sixty = baseline - (16.67f / MillisecondsHigh * GraphHeight);
         batch.DrawLine(new Vector2(area.Left + 6, sixty), new Vector2(area.Right - 6, sixty), Color4.White.WithAlpha(0.6f), 1);
-        glyphs.Draw(batch, "frame time (16.7 ms line)", new Vector2(area.Left + 8, area.Top + 2), Color4.White.WithAlpha(0.85f));
+        text.Draw(text.MonoBold, "frame time (16.7 ms line)", TextSize, new Vector2(area.Left + 8, area.Top + 3), Color4.White.WithAlpha(0.85f));
     }
 
     private static void DrawMiniMap(SpriteBatch batch, int width, ViewerScene scene, float cameraYaw)

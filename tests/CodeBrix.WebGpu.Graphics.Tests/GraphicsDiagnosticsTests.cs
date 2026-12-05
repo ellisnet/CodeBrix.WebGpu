@@ -7,6 +7,7 @@ using Xunit;
 namespace CodeBrix.WebGpu.Graphics.Tests;
 
 /// <summary>Engine version, build info, struct layouts, instance limits and the log callback.</summary>
+[Collection(nameof(RunAloneCollection))]
 public class GraphicsDiagnosticsTests : IClassFixture<GraphicsGpuFixture>
 {
     private readonly GraphicsGpuFixture gpu;

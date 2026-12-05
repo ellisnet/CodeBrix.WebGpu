@@ -1,32 +1,36 @@
 using System;
+using System.Globalization;
+using System.Numerics;
+using CodeBrix.WebGpu.Graphics;
 using SkiaSharp;
+using VenusMusicVideo.Rendering;
 
 namespace VenusMusicVideo.Hosting;
 
-/// <summary>The first-run screen: what is being downloaded or built, with progress bars (SkiaSharp).</summary>
+/// <summary>
+/// The first-run screen: what is being downloaded or built, with progress bars. SkiaSharp draws the bars; the text is
+/// CodeBrix.WebGpu.Graphics text, queued here and drawn over them by the caller (<see cref="VenusRenderer.FlushText" />).
+/// </summary>
 internal static class StatusScreen
 {
     /// <summary>Draws the screen onto a black frame.</summary>
-    public static void Draw(SKCanvas canvas, int width, int height, string title, string detail, double? step, double? overall)
+    public static void Draw(SKCanvas canvas, TextLayer text, int width, int height, string title, string detail, double? step, double? overall)
     {
         float scale = width / 1080f;
         float left = 90 * scale;
         float barWidth = width - (2 * left);
         float y = height * 0.42f;
-        using SKTypeface face = SKTypeface.FromFamilyName("Helvetica Neue") ?? SKTypeface.Default;
-        using SKFont heading = new SKFont(face, 46 * scale);
-        using SKFont body = new SKFont(face, 30 * scale);
-        using SKFont small = new SKFont(face, 24 * scale);
-        using SKPaint warm = new SKPaint { Color = new SKColor(255, 196, 120), IsAntialias = true };
-        using SKPaint text = new SKPaint { Color = new SKColor(240, 226, 214), IsAntialias = true };
-        using SKPaint dim = new SKPaint { Color = new SKColor(150, 130, 140), IsAntialias = true };
+        Color4 warm = Color4.FromBytes(255, 196, 120);
+        Color4 light = Color4.FromBytes(240, 226, 214);
+        Color4 dim = Color4.FromBytes(150, 130, 140);
         using SKPaint track = new SKPaint { Color = new SKColor(48, 30, 44), IsAntialias = true };
         using SKPaint bar = new SKPaint { Color = new SKColor(255, 120, 60), IsAntialias = true };
         using SKPaint overallBar = new SKPaint { Color = new SKColor(200, 70, 150), IsAntialias = true };
+        void Line(string line, float size, Color4 color, float baseline) => text.Draw(text.Layout(text.Regular, line, size), new Vector2(left, baseline), color);
 
-        canvas.DrawText("Venus", left, y, SKTextAlign.Left, heading, warm);
+        Line("Venus", 46 * scale, warm, y);
         y += 64 * scale;
-        canvas.DrawText(title + "...", left, y, SKTextAlign.Left, body, text);
+        Line(title + "...", 30 * scale, light, y);
         y += 30 * scale;
         if (step.HasValue)
         {
@@ -36,20 +40,19 @@ internal static class StatusScreen
 
         if (detail != null)
         {
-            canvas.DrawText(detail, left, y, SKTextAlign.Left, small, dim);
+            Line(detail, 24 * scale, dim, y);
             y += 60 * scale;
         }
 
         if (overall.HasValue)
         {
-            canvas.DrawText(string.Format(System.Globalization.CultureInfo.InvariantCulture, "First run: preparing the planet  ·  {0:0}%", overall.Value * 100), left, y, SKTextAlign.Left, small, dim);
+            Line(string.Format(CultureInfo.InvariantCulture, "First run: preparing the planet  ·  {0:0}%", overall.Value * 100), 24 * scale, dim, y);
             y += 20 * scale;
             DrawBar(canvas, left, y, barWidth, 8 * scale, overall.Value, track, overallBar);
-            y += 70 * scale;
         }
 
-        canvas.DrawText("Magellan data: NASA / JPL / USGS  ·  place names: IAU / USGS", left, height - (90 * scale), SKTextAlign.Left, small, dim);
-        canvas.DrawText("Esc quits (a partial download is discarded)", left, height - (54 * scale), SKTextAlign.Left, small, dim);
+        Line("Magellan data: NASA / JPL / USGS  ·  place names: IAU / USGS", 24 * scale, dim, height - (90 * scale));
+        Line("Esc quits (a partial download is discarded)", 24 * scale, dim, height - (54 * scale));
     }
 
     private static void DrawBar(SKCanvas canvas, float x, float y, float width, float height, double fraction, SKPaint track, SKPaint fill)

@@ -23,6 +23,8 @@ public sealed class ModelInstance
     private AnimationPlayer player;
     private int editId;
     private int lastEditId;
+    private bool[] hiddenNodes;
+    private int hiddenCount;
 
     internal ModelInstance(Model model)
     {
@@ -40,8 +42,43 @@ public sealed class ModelInstance
     /// <summary>The model-to-world matrix. Default identity.</summary>
     public Matrix4x4 World { get; set; } = Matrix4x4.Identity;
 
-    /// <summary>False to skip the instance when drawing. Default true.</summary>
+    /// <summary>False to skip the instance when drawing. Default true. Hide single nodes with <see cref="SetNodeVisible" />.</summary>
     public bool Visible { get; set; } = true;
+
+    /// <summary>Multiplies the base colour of every part (linear RGB; not the emissive). Default white: no change.</summary>
+    public Vector3 Tint { get; set; } = Vector3.One;
+
+    /// <summary>
+    /// Multiplies the opacity of every part, 0 to 1. Default 1. Below 1 EVERY part of the instance is drawn with blending
+    /// among the blended parts (by <see cref="ModelRenderer.EndBlended()" />, sorted back to front, depth read but not
+    /// written), so an opaque model can fade out (it then shows its own inner faces where it overlaps itself; a MASK
+    /// material tests its cutoff first); 0 or less skips the instance.
+    /// </summary>
+    public float Alpha { get; set; } = 1f;
+
+    /// <summary>Multiplies the emissive of every part (on top of the material's emissive strength). Default 1.</summary>
+    public float EmissiveStrength { get; set; } = 1f;
+
+    /// <summary>
+    /// True to draw the instance even when it is outside the view: <see cref="ModelRenderer.FrustumCulling" /> never
+    /// leaves it out. For an instance posed by hand beyond its model's clips (the culling bounds hold the clips' poses
+    /// only), or one whose vertices an application shader moves. Default false.
+    /// </summary>
+    public bool NeverCull { get; set; }
+
+    /// <summary>
+    /// True (default) when the instance casts shadows into the model renderer's shadow maps (when the lighting has
+    /// shadows: <see cref="SceneLighting.SunShadows" />, <see cref="SpotLight.CastsShadows" />). What casts: its opaque and
+    /// alpha-tested parts (through their cut-out), in the CURRENT skinned and morphed pose; never blended parts, hidden
+    /// nodes, nor the whole instance while its <see cref="Alpha" /> is below 1.
+    /// </summary>
+    public bool CastsShadows { get; set; } = true;
+
+    /// <summary>True (default) when shadows fall on the instance: every lit part of it, blended and faded ones too, is darkened where a shadow map says the light is blocked.</summary>
+    public bool ReceivesShadows { get; set; } = true;
+
+    /// <summary>True while at least one node is hidden with <see cref="SetNodeVisible" />.</summary>
+    public bool HasHiddenNodes => hiddenCount > 0;
 
     /// <summary>
     /// Every node's local transform (index = node index), read-only. Change it with
@@ -138,6 +175,86 @@ public sealed class ModelInstance
     /// <returns>The matrix.</returns>
     /// <exception cref="InvalidOperationException">A pose edit is open (<see cref="BeginPoseEdit" />).</exception>
     public Matrix4x4 GetNodeWorldMatrix(int node) => NodeMatrices[node] * World;
+
+    /// <summary>
+    /// A node's matrix in world space by the node's NAME (the first node of that name; see
+    /// <see cref="Model.FindNode" />), or null when the model has no such node. Read it after the frame's animation
+    /// update to ride on an animated node (a light, a glow, an emitter): it is the node's CURRENT place.
+    /// <see cref="Model.AnimatedNodes" /> lists the nodes the clips move.
+    /// </summary>
+    /// <param name="name">The node name.</param>
+    /// <returns>The matrix, or null.</returns>
+    /// <exception cref="InvalidOperationException">A pose edit is open (<see cref="BeginPoseEdit" />).</exception>
+    public Matrix4x4? GetNodeWorldMatrixNamed(string name)
+    {
+        int node = Model.FindNode(name);
+        return node < 0 ? null : GetNodeWorldMatrix(node);
+    }
+
+    /// <summary>
+    /// Shows or hides one node of this instance: a hidden node's parts are not drawn, nor those of its descendants;
+    /// other instances of the model are not affected. Its pose is still computed (its children's and its joints'
+    /// matrices stay valid). For a skinned mesh hide the node that carries the mesh, not a joint. Out-of-range nodes are
+    /// ignored. The instance's other parts stay batched with the other instances: only the hidden parts leave the
+    /// shared draw.
+    /// </summary>
+    /// <param name="node">The node index.</param>
+    /// <param name="visible">False to hide it.</param>
+    public void SetNodeVisible(int node, bool visible)
+    {
+        if ((uint)node >= (uint)locals.Length) return;
+        if (hiddenNodes == null)
+        {
+            if (visible) return;
+            hiddenNodes = new bool[locals.Length];
+        }
+
+        if (hiddenNodes[node] == !visible) return;
+        hiddenNodes[node] = !visible;
+        hiddenCount += visible ? -1 : 1;
+    }
+
+    /// <summary>Shows or hides a node by name (the first node of that name).</summary>
+    /// <param name="name">The node name.</param>
+    /// <param name="visible">False to hide it.</param>
+    /// <returns>False when the model has no such node.</returns>
+    public bool SetNodeVisibleNamed(string name, bool visible)
+    {
+        int node = Model.FindNode(name);
+        if (node < 0) return false;
+        SetNodeVisible(node, visible);
+        return true;
+    }
+
+    /// <summary>False when the node itself was hidden with <see cref="SetNodeVisible" /> (a shown node under a hidden one is still not drawn).</summary>
+    /// <param name="node">The node index.</param>
+    /// <returns>True unless hidden.</returns>
+    public bool IsNodeVisible(int node) => hiddenNodes == null || (uint)node >= (uint)hiddenNodes.Length || !hiddenNodes[node];
+
+    /// <summary>Shows every node again.</summary>
+    public void ShowAllNodes()
+    {
+        if (hiddenNodes != null) Array.Clear(hiddenNodes);
+        hiddenCount = 0;
+    }
+
+    /// <summary>Writes, per node, true when it is not drawn: hidden itself or under a hidden node (no allocation).</summary>
+    /// <param name="destination">One flag per node.</param>
+    /// <returns>False (and nothing written) while every node shows.</returns>
+    internal bool WriteHiddenMask(Span<bool> destination)
+    {
+        if (hiddenCount == 0) return false;
+        hiddenNodes.CopyTo(destination);
+        int[] order = Model.NodeOrder;
+        for (int index = 0; index < order.Length; index++)
+        {
+            int node = order[index];
+            int parent = Model.Nodes[node].Parent;
+            if (parent >= 0) destination[node] |= destination[parent];
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// A node's current morph weights (empty when the node's mesh has no morph targets), read-only. They start at the

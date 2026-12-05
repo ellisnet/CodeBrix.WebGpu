@@ -14,6 +14,7 @@ namespace CodeBrix.WebGpu.Graphics.Tests;
 /// sky, the per-environment frame bind group cache, zero per-frame allocation, disposal, and the HDR path (float target +
 /// tone map) against the direct LDR path.
 /// </summary>
+[Collection(nameof(RunAloneCollection))]
 public class ModelEnvironmentTests : IClassFixture<GraphicsGpuFixture>
 {
     private const int Size = 96;
@@ -240,34 +241,44 @@ public class ModelEnvironmentTests : IClassFixture<GraphicsGpuFixture>
         SceneLighting a = new SceneLighting { Environment = first };
         SceneLighting b = new SceneLighting { Environment = second, EnvironmentRotation = 1f };
         SceneLighting hemisphere = new SceneLighting { Ambient = AmbientLighting.Hemisphere };
-        long allocated = -1;
+        SceneLighting[] lightings = { a, b, hemisphere };
         int resources = 0;
+        int round = 0;
 
-        //Act - alternate environments within and across frames
-        for (int round = 0; round < 6; round++)
+        long Round()
         {
+            long bytes;
             using GraphicsFrame frame = context.BeginFrame();
             using (RenderPass pass = frame.BeginRenderPass(target.View, Color4.Black))
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                foreach (SceneLighting lighting in new[] { a, b, hemisphere })
+                bytes = ZeroAllocation.Measure(() =>
                 {
-                    lighting.EnvironmentRotation = round * 0.3f;
-                    renderer.Begin(pass, camera, lighting);
-                    renderer.Draw(instance);
-                    renderer.End();
-                }
-
-                allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                    foreach (SceneLighting lighting in lightings)
+                    {
+                        lighting.EnvironmentRotation = round * 0.3f;
+                        renderer.Begin(pass, camera, lighting);
+                        renderer.Draw(instance);
+                        renderer.End();
+                    }
+                });
             }
 
             frame.Submit();
             if (round == 2) resources = context.LiveResourceCount;
+            round++;
+            return bytes;
         }
 
-        //Assert - (the array of three lightings is allocated by the test itself: 48 bytes)
+        //Act - alternate environments within and across frames: three warm-up frames, then the measured ones (see
+        //ZeroAllocation)
+        Round();
+        Round();
+        Round();
+        long allocated = ZeroAllocation.Minimum(Round);
+
+        //Assert
         renderer.Path.FrameGroupCount.Should().Be(3);
-        allocated.Should().BeLessThanOrEqualTo(64);
+        allocated.Should().Be(0);
         context.LiveResourceCount.Should().Be(resources);
         context.TakeErrors().Should().BeEmpty();
     }

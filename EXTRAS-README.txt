@@ -54,19 +54,34 @@ two packages (the Graphics package references neither).
 SAMPLES
 =======
 
+    samples/WebGpuGraphicsDemo/
+
+A console application (not packed) in the solution's Samples folder: a tour of
+CodeBrix.WebGpu.Graphics, one short scene per feature - multisampling, the
+model renderer's looks and drawing order, frustum culling, picking with the
+orbit controller, local lights, shadows, level of detail, glows and bloom, GPU
+particles, the frame timer, water, text - and a CodeBrix.Imaging.Drawing
+animation composited over the 3D view by three routes (read back as the
+drawing session's background, drawn on the Skia target's canvas, uploaded as a
+texture). It runs in a live window (CodeBrix.Sdl3) or headless into PNG stills
+and numbered frame sequences at a fixed time step. It references the published
+CodeBrix.Imaging.Drawing package (Skia flavour by default; a build-time switch
+selects the NoSkia flavour). Its README.md says how to run it and credits its
+CC0 models and its fonts (THIRD-PARTY-NOTICES.txt sections 5 and 5a).
+
     samples/WebGpuModelViewer/
 
 A console application (not packed) in the solution's Samples folder: animated
 glTF models (Kenney Cube Pets walking, idling, eating and dancing around an
-opening chest, the Avian flying overhead) rendered by
-CodeBrix.WebGpu.Graphics, a sprite-batch HUD, and a SkiaSharp overlay drawn
-through CodeBrix.WebGpu.Skia on the same GPU texture. The models are loaded
-with the Graphics package's LoadModel, lit by a procedural sky and drawn
-through the HDR path with tone mapping; the live window comes from
-CodeBrix.Sdl3 (X11, Wayland, Win32 or Metal handles handed to a Graphics
-window surface); with --headless <folder> [--frames N] it writes PNG frames
-instead. Its README.md says how to run it and credits the CC0 models
-(THIRD-PARTY-NOTICES.txt section 5).
+opening chest, the Avian flying overhead) rendered by CodeBrix.WebGpu.Graphics,
+a sprite-batch HUD with the Graphics package's own text, and a SkiaSharp
+overlay drawn through CodeBrix.WebGpu.Skia on the same GPU texture. The models
+are loaded with the Graphics package's LoadModel, lit by a procedural sky and
+drawn through the HDR path with tone mapping; the live window comes from
+CodeBrix.Sdl3 (X11, Wayland, Win32 or Metal handles handed to a Graphics window
+surface); with --headless <folder> [--frames N] it writes PNG frames instead.
+Its README.md says how to run it and credits the CC0 models and the fonts
+(THIRD-PARTY-NOTICES.txt sections 5 and 5a).
 
     samples/WebGpuModelViewer.Android/
 

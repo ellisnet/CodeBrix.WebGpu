@@ -16,6 +16,7 @@ namespace CodeBrix.WebGpu.Graphics.Tests;
 /// indicator, Retro Urban Kit grass, Poly Haven wet floor sign) and a model built in the test (texture transform with a
 /// TEXCOORD_1 override, alpha mask, sparse morph target with a default weight), drawn with the model renderer.
 /// </summary>
+[Collection(nameof(RunAloneCollection))]
 public class ModelLoadingTests : IClassFixture<GraphicsGpuFixture>
 {
     private const int Size = 64;
@@ -392,24 +393,32 @@ public class ModelLoadingTests : IClassFixture<GraphicsGpuFixture>
         ModelInstance[] instances = { tree.CreateInstance(), tree.CreateInstance(Matrix4x4.CreateTranslation(2, 0, 0)) };
         Camera camera = Front(8, Vector3.Zero);
         SceneLighting lighting = new SceneLighting();
-        long allocated = -1;
+        int round = 0;
 
-        //Act
-        for (int round = 0; round < 3; round++)
+        long Round()
         {
+            long bytes;
             using GraphicsFrame frame = gpu.Context.BeginFrame();
             using (RenderPass pass = frame.BeginRenderPass(target.View, Background))
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                renderer.Begin(pass, camera, lighting);
-                using (ModelPoseEdit pose = instances[0].BeginPoseEdit()) pose.LocalTransforms[0].Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, round);
-                foreach (ModelInstance instance in instances) renderer.Draw(instance);
-                renderer.End();
-                allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                bytes = ZeroAllocation.Measure(() =>
+                {
+                    renderer.Begin(pass, camera, lighting);
+                    using (ModelPoseEdit pose = instances[0].BeginPoseEdit()) pose.LocalTransforms[0].Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, round);
+                    foreach (ModelInstance instance in instances) renderer.Draw(instance);
+                    renderer.End();
+                });
             }
 
             frame.Submit();
+            round++;
+            return bytes;
         }
+
+        //Act - two warm-up frames, then the measured ones (see ZeroAllocation)
+        Round();
+        Round();
+        long allocated = ZeroAllocation.Minimum(Round);
 
         //Assert
         allocated.Should().Be(0);

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using CodeBrix.WebGpu.Graphics;
+using CodeBrix.WebGpu.Graphics.Text;
 using SkiaSharp;
 using VenusMusicVideo.Choreography;
 using VenusMusicVideo.Maps;
@@ -12,8 +15,9 @@ namespace VenusMusicVideo.Rendering;
 /// mark on the place, an angular yellow leader line (up and across, always the same way) and the name in red, all
 /// moving with the place as the planet turns. Which stretch of time is "the first pass" is worked out from the flight itself (sampled every
 /// 0.1 s while the flight's <c>"labels"</c> channel is on), never from what the preview happened to show, so a
-/// render or a seek always labels the same places at the same moments. Drawn with SkiaSharp onto the frame
-/// before it is read back, so the labels are part of the video.
+/// render or a seek always labels the same places at the same moments. The mark, the line and the glow are drawn with
+/// SkiaSharp and the name with CodeBrix.WebGpu.Graphics text (<see cref="TextLayer" />), both onto the frame before
+/// it is read back, so the labels are part of the video.
 /// </summary>
 internal sealed class FeatureMarkers
 {
@@ -333,17 +337,15 @@ internal sealed class FeatureMarkers
     public IReadOnlyList<Pass> Passes => passes;
 
     /// <summary>Draws the labels that are showing at the pose's time.</summary>
-    /// <param name="canvas">The frame's canvas.</param>
+    /// <param name="canvas">The frame's canvas (the shapes).</param>
+    /// <param name="text">The text layer (the names; the caller flushes it after this call).</param>
     /// <param name="width">Frame width.</param>
     /// <param name="height">Frame height.</param>
     /// <param name="pose">The camera.</param>
-    public void Draw(SKCanvas canvas, int width, int height, CameraPose pose)
+    public void Draw(SKCanvas canvas, TextLayer text, int width, int height, CameraPose pose)
     {
         double t = pose.VideoTime;
         float scale = width / 1080f;
-        using SKTypeface face = SKTypeface.FromFamilyName("Helvetica Neue", SKFontStyleWeight.Bold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright) ?? SKTypeface.Default;
-        using SKFont font = new SKFont(face, 38 * scale);
-        using SKFont featured = new SKFont(face, 62 * scale);
         foreach (Pass pass in passes)
         {
             if (t < pass.Start || t > pass.End) continue;
@@ -365,7 +367,7 @@ internal sealed class FeatureMarkers
                 pulse = Audio.SongEnvelope.Current.At(t - script.LeadInSeconds);
             }
 
-            DrawMarker(canvas, ishtar ? featured : font, scale, x, y, place.Name, Ease(appear), alpha, ishtar || place.IsGoddess ? Featured : Normal, pulse, pass.Down);
+            DrawMarker(canvas, text, (ishtar ? 62 : 38) * scale, scale, x, y, place.Name, Ease(appear), alpha, ishtar || place.IsGoddess ? Featured : Normal, pulse, pass.Down);
         }
     }
 
@@ -377,14 +379,15 @@ internal sealed class FeatureMarkers
     /// <summary>Goddess names (Ishtar Terra and Aphrodite Terra larger): a deep, saturated magenta, dark enough to read.</summary>
     private static readonly SKColor Featured = new SKColor(236, 26, 196);
 
-    private static void DrawMarker(SKCanvas canvas, SKFont font, float scale, float x, float y, string name, float grow, float alpha, SKColor color, float pulse, bool down)
+    private static void DrawMarker(SKCanvas canvas, TextLayer text, float size, float scale, float x, float y, string name, float grow, float alpha, SKColor color, float pulse, bool down)
     {
+        TextQuads label = text.Layout(text.Bold, name, size);
         // Up at 45 degrees and then across to the right - or, for a place near the top of the frame, DOWN and
         // across, so its name stays on screen. The direction is fixed for the whole pass: a label never flips.
         const float side = 1;
         float rise = 120 * scale;
         float run = 150 * scale;
-        float textWidth = font.MeasureText(name);
+        float textWidth = label.Metrics.Width;
         SKPoint a = new SKPoint(x, y);
         SKPoint b = new SKPoint(x + (side * rise), down ? y + rise : y - rise);
         SKPoint c = new SKPoint(b.X + (side * (run + textWidth)), b.Y);
@@ -445,10 +448,9 @@ internal sealed class FeatureMarkers
         if (textAlpha <= 0) return;
         float tx = b.X + run;
         float ty = b.Y - (12 * scale);
-        using SKPaint outline = new SKPaint { Color = new SKColor(24, 4, 12, A(0.8f * textAlpha)), Style = SKPaintStyle.Stroke, StrokeWidth = font.Size * 0.17f, StrokeJoin = SKStrokeJoin.Round, IsAntialias = true };
-        using SKPaint text = new SKPaint { Color = color.WithAlpha(A(textAlpha)), IsAntialias = true };
-        canvas.DrawText(name, tx, ty, SKTextAlign.Left, font, outline);
-        canvas.DrawText(name, tx, ty, SKTextAlign.Left, font, text);
+        // The dark outline SkiaSharp stroked round the name (0.17 of the size wide) becomes a halo of eight copies.
+        float strength = Math.Clamp(textAlpha * alpha, 0f, 1f);
+        text.DrawWithHalo(label, new Vector2(tx, ty), new Color4(color.Red / 255f, color.Green / 255f, color.Blue / 255f, strength), new Color4(24 / 255f, 4 / 255f, 12 / 255f, 0.45f * strength), size * 0.075f);
     }
 
     /// <summary>Projects a place into normalised screen coordinates; false when it is off screen or behind the horizon.</summary>

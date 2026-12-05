@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using CodeBrix.WebGpu.Native;
 
 namespace CodeBrix.WebGpu.Graphics;
@@ -36,14 +37,108 @@ public sealed unsafe partial class RenderPass : IDisposable
     /// <summary>True once the pass has ended.</summary>
     public bool IsEnded => Handle.IsNull;
 
-    /// <summary>Sets the pipeline.</summary>
+    /// <summary>
+    /// The last viewport set with <see cref="SetViewport" /> - the rectangle in target pixels and the depth range - or
+    /// null when none was set, so the pass draws over its whole target. A viewport set on <see cref="Handle" /> directly
+    /// is not seen here. The <see cref="ToneMapper" /> maps its source onto this rectangle.
+    /// </summary>
+    public RenderPassViewport? Viewport { get; private set; }
+
+    /// <summary>
+    /// Sets the pipeline. On a target whose formats and sample count the library knows (a headless target's, a window
+    /// surface's, a shared texture target's, or <see cref="RenderTargetView.WithResolve" />'s - see
+    /// <see cref="RenderTargetView" />), a pipeline built by a <see cref="RenderPipelineBuilder" /> must agree with the
+    /// target - colour format, depth format and sample count, as WebGPU requires: one that does not throws here with
+    /// what differs and how to make the right one, instead of the frame failing WebGPU's validation at
+    /// <see cref="GraphicsFrame.Submit" />. The library's renderers key their pipelines by
+    /// <see cref="RenderTargetView.Formats" />, so they never hit it.
+    /// </summary>
     /// <param name="pipeline">The pipeline.</param>
+    /// <exception cref="GraphicsException">The pipeline does not agree with the pass's target.</exception>
     public void SetPipeline(GpuRenderPipeline pipeline)
     {
         ArgumentNullException.ThrowIfNull(pipeline);
         ThrowIfEnded();
+        string mismatch = PipelineMismatch(pipeline);
+        if (mismatch != null) throw new GraphicsException(mismatch);
         Native.WebGpu.RenderPassEncoderSetPipeline(Handle, pipeline.Handle);
     }
+
+    /// <summary>Sets the pipeline if it agrees with the pass's target (see <see cref="SetPipeline" />); nothing is set otherwise.</summary>
+    /// <param name="pipeline">The pipeline.</param>
+    /// <param name="mismatch">What differs, or null when the pipeline was set.</param>
+    /// <returns>True when the pipeline was set.</returns>
+    public bool TrySetPipeline(GpuRenderPipeline pipeline, out string mismatch)
+    {
+        ArgumentNullException.ThrowIfNull(pipeline);
+        ThrowIfEnded();
+        mismatch = PipelineMismatch(pipeline);
+        if (mismatch != null) return false;
+        Native.WebGpu.RenderPassEncoderSetPipeline(Handle, pipeline.Handle);
+        return true;
+    }
+
+    /// <summary>
+    /// What differs between a pipeline and this pass's target, or null when it agrees or cannot be checked (a wrapped
+    /// pass or pipeline, or a target made with the public <see cref="RenderTargetView" /> constructor, whose formats are
+    /// taken on trust).
+    /// </summary>
+    private string PipelineMismatch(GpuRenderPipeline pipeline)
+    {
+        if (IsWrapped || pipeline.IsWrapped || !Target.IsDeclared) return null;
+        TargetFormats formats = Target.Formats;
+        IReadOnlyList<TextureFormat> colors = pipeline.ColorFormats;
+
+        // The usual case allocates nothing: the message (and the target's description) is built only on a mismatch.
+        if (Math.Max(1, pipeline.SampleCount) == formats.SampleCount && colors != null && ColorsAgree(colors, formats.Color) && pipeline.DepthFormat == formats.Depth) return null;
+        return PipelineMismatch(colors, pipeline.DepthFormat, pipeline.SampleCount, pipeline.Label, formats, Target.ToString());
+    }
+
+    /// <summary>
+    /// Null when a pipeline that draws into <paramref name="colors" /> / <paramref name="depth" /> with
+    /// <paramref name="samples" /> samples may be set in a pass on a target of <paramref name="target" />; else the
+    /// message saying what differs (WebGPU requires all three to be equal).
+    /// </summary>
+    /// <param name="colors">The pipeline's colour formats.</param>
+    /// <param name="depth">The pipeline's depth format (Undefined for none).</param>
+    /// <param name="samples">The pipeline's sample count (0 counts as 1).</param>
+    /// <param name="label">The pipeline's label, or null.</param>
+    /// <param name="target">The target's formats.</param>
+    /// <param name="targetText">The target, described for the message.</param>
+    /// <returns>The message, or null.</returns>
+    internal static string PipelineMismatch(IReadOnlyList<TextureFormat> colors, TextureFormat depth, int samples, string label, TargetFormats target, string targetText)
+    {
+        string what = "The render pipeline" + (label == null ? string.Empty : " '" + label + "'");
+        int count = Math.Max(1, samples);
+        if (count != target.SampleCount)
+        {
+            return what + " draws with " + count + (count == 1 ? " sample" : " samples") + " per pixel, but the pass's target (" + targetText + ") has " + target.SampleCount
+                + ". Build it with .WithSampleCount(pass.Target.SampleCount) - or keep one per pass.Target.Formats, as the library's renderers do - so that it follows the target's multisampling setting.";
+        }
+
+        if (colors == null || !ColorsAgree(colors, target.Color))
+        {
+            if (target.Color == TextureFormat.Undefined)
+            {
+                return what + " draws into " + string.Join(", ", colors ?? Array.Empty<TextureFormat>()) + ", but the pass's target (" + targetText + ") has no colour (a depth-only target); build it without a colour target (WithoutFragment, or a fragment stage that only discards).";
+            }
+
+            string drawn = colors == null || colors.Count == 0 ? "no colour target" : string.Join(", ", colors);
+            return what + " draws into " + drawn + ", but the pass's target (" + targetText + ") is " + target.Color + "; build it with WithColorTarget(pass.Target.ColorFormat, ...).";
+        }
+
+        if (depth != target.Depth)
+        {
+            return what + " has depth format " + depth + ", but the pass's target (" + targetText + ") has " + target.Depth
+                + "; a pipeline must declare the target's depth format exactly (WithDepth(format, ...), or none for a target without depth).";
+        }
+
+        return null;
+    }
+
+    /// <summary>True when a pipeline's colour targets are the target's: its one colour format, or none for a depth-only target.</summary>
+    private static bool ColorsAgree(IReadOnlyList<TextureFormat> colors, TextureFormat target) =>
+        target == TextureFormat.Undefined ? colors.Count == 0 : colors.Count == 1 && colors[0] == target;
 
     /// <summary>Binds a bind group to <c>@group(index)</c>.</summary>
     /// <param name="index">The group index.</param>
@@ -116,7 +211,7 @@ public sealed unsafe partial class RenderPass : IDisposable
         Native.WebGpu.RenderPassEncoderDrawIndexed(Handle, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
     }
 
-    /// <summary>Sets the viewport (defaults to the whole target).</summary>
+    /// <summary>Sets the viewport (defaults to the whole target); the pass remembers it (<see cref="Viewport" />).</summary>
     /// <param name="x">Left.</param>
     /// <param name="y">Top.</param>
     /// <param name="width">Width.</param>
@@ -127,6 +222,7 @@ public sealed unsafe partial class RenderPass : IDisposable
     {
         ThrowIfEnded();
         Native.WebGpu.RenderPassEncoderSetViewport(Handle, x, y, width, height, minDepth, maxDepth);
+        Viewport = new RenderPassViewport(x, y, width, height, minDepth, maxDepth);
     }
 
     /// <summary>Sets the scissor rectangle (defaults to the whole target).</summary>

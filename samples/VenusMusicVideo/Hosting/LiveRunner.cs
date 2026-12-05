@@ -27,7 +27,13 @@ namespace VenusMusicVideo.Hosting;
 internal static unsafe class LiveRunner
 {
     /// <summary>Runs the preview.</summary>
-    public static int Run(AssetLocator assets, FlightScript script, double startSongSeconds)
+    /// <param name="assets">The sample's files.</param>
+    /// <param name="script">The flight.</param>
+    /// <param name="startSongSeconds">Where the playhead starts (song time).</param>
+    /// <param name="standInMaps">True: made-up maps instead of the Magellan data (no download).</param>
+    /// <param name="closeAfterSeconds">Close the window by itself after this many seconds (0 = only on Esc or close).</param>
+    /// <returns>The exit code.</returns>
+    public static int Run(AssetLocator assets, FlightScript script, double startSongSeconds, bool standInMaps, double closeAfterSeconds)
     {
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO))
         {
@@ -52,13 +58,22 @@ internal static unsafe class LiveRunner
             int pixelWidth;
             int pixelHeight;
             SDL_GetWindowSizeInPixels(window, &pixelWidth, &pixelHeight);
-            using VenusRenderer renderer = new VenusRenderer(script.Width, script.Height);
+            using VenusRenderer renderer = new VenusRenderer(script.Width, script.Height, assets.FontFolder);
             Console.WriteLine("Device: " + renderer.Device.Backend + " - " + renderer.Device.AdapterName);
             using WindowSurface surface = renderer.Context.CreateWindowSurface(source);
             surface.Configure(pixelWidth, pixelHeight, PresentMode.Fifo, TextureFormat.Undefined, withDepth: false);
-            if (!PrepareMaps(assets, renderer, surface)) return 0;
+            if (standInMaps)
+            {
+                renderer.LoadStandInMaps();
+                Program.LoadSongEnvelope(assets, renderer);
+            }
+            else if (!PrepareMaps(assets, renderer, surface))
+            {
+                return 0;
+            }
+
             using SongPlayer song = new SongPlayer(assets.SongPath);
-            return new Session(assets, script, renderer, surface, song, startSongSeconds + script.LeadInSeconds).Loop();
+            return new Session(assets, script, renderer, surface, song, startSongSeconds + script.LeadInSeconds).Loop(closeAfterSeconds);
         }
         finally
         {
@@ -177,7 +192,7 @@ internal static unsafe class LiveRunner
             flightStamp = File.GetLastWriteTimeUtc(assets.FlightPath);
         }
 
-        public int Loop()
+        public int Loop(double closeAfterSeconds)
         {
             Stopwatch wall = Stopwatch.StartNew();
             Stopwatch frameClock = Stopwatch.StartNew();
@@ -185,6 +200,7 @@ internal static unsafe class LiveRunner
             SDL_Event e;
             while (running)
             {
+                if (closeAfterSeconds > 0 && wall.Elapsed.TotalSeconds >= closeAfterSeconds) break;
                 while (SDL_PollEvent(&e))
                 {
                     switch ((SDL_EventType)e.type)
@@ -234,7 +250,7 @@ internal static unsafe class LiveRunner
                     else if (!playing) status.Add("PAUSED");
                     if (song.IsMuted) status.Add("muted");
                     if (message != null && now < messageUntil) status.Add(message);
-                    if (showHelp) Overlay.Draw(renderer.Target.Surface.Canvas, renderer.Width, script, pose, status, showHelp: true);
+                    if (showHelp) Overlay.Draw(renderer, renderer.Width, script, pose, status, showHelp: true);
                 }
 
                 if (surface.Width == 0 || surface.Height == 0)
@@ -258,7 +274,7 @@ internal static unsafe class LiveRunner
                 exporter.Step();
                 status.Add(exporter.Progress);
                 status.Add("Esc cancels");
-                Overlay.Draw(renderer.Target.Surface.Canvas, renderer.Width, script, exporter.LastPose, status, showHelp: false);
+                Overlay.Draw(renderer, renderer.Width, script, exporter.LastPose, status, showHelp: false);
                 if (exporter.IsFinished)
                 {
                     Say("Wrote " + Path.GetFileName(exporter.OutputPath), 8);

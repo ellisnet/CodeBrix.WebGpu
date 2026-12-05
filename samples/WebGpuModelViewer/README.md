@@ -4,12 +4,12 @@ A small CodeBrix.WebGpu sample that shows animated 3D models: eight Cube Pets an
 
 Everything on screen is drawn by the CodeBrix.WebGpu packages on ONE GPU device:
 
-* **CodeBrix.WebGpu.Skia** creates the device and a SkiaSharp context on it. Each frame renders into the texture of a zero-copy `WebGpuSkiaTarget`, and SkiaSharp then draws the rounded "Cube Pets party" panel directly onto the same pixels.
+* **CodeBrix.WebGpu.Skia** creates the device and a SkiaSharp context on it. Each frame renders into the texture of a zero-copy `WebGpuSkiaTarget`, and SkiaSharp then draws the rounded "Cube Pets party" panel directly onto the same pixels; the panel's text follows in a short WebGPU frame of its own.
 * **CodeBrix.WebGpu.Graphics** wraps that device in one call (`GraphicsContext.Wrap(skiaDevice)`) and records the whole frame into the Skia target with one `BeginFrame(target)`:
   * the glTF models are loaded once with `LoadModel` (the kits' shared colour maps decoded and uploaded once through a `ModelTextureCache`); every actor is a `ModelInstance` with its own `AnimationPlayer` (`Play`, `CrossFade`, `AnimationPlayer.UpdateAll`), and the physically based `ModelRenderer` draws them all - one instanced draw per model part for every instance of it;
   * the light is a sun (the key light) plus a procedural sky baked once into an environment map (`CreateProceduralSky`), which gives the models their ambient light and reflections and is drawn behind them by the `SkyboxRenderer`;
   * the scene renders into a linear RGBA16Float texture that the `ToneMapper` (Khronos PBR Neutral) writes into the Skia target, so the kits' flat colours stay true and highlights roll off softly;
-  * the 2D HUD is a sprite batch: the statistics panel with text from a glyph atlas, the frame-time graph and the mini map.
+  * the 2D HUD is a sprite batch: the statistics panel, the frame-time graph and the mini map; all the sample's text is the Graphics package's own (`Font.FromFile`, one `GlyphAtlas`, `SpriteBatch.DrawText`), in Roboto Mono and Roboto read from the sample's font files - never a system font.
 * The ground is a one-quad glTF model built in memory with **CodeBrix.Graphics3D.Gltf2**.
 * The live window comes from **CodeBrix.Sdl3**; the sample hands its native handles (X11, Wayland, Win32 or a Metal layer) to `GraphicsContext.CreateWindowSurface`.
 
@@ -57,3 +57,8 @@ The models are public-domain (CC0, Creative Commons Zero) assets; only the files
 * **Crystals and Avian** by Jeremy Ellis for the Hakunaverse project, made in the style of the Kenney kits - `Assets/crystals-and-avian/avian.glb`, licence `LICENSE-JeremyEllis-crystals-and-avian.txt`
 
 Thank you, Kenney, for the wonderful free assets.
+
+The fonts are under the SIL Open Font License 1.1, each folder with its `OFL.txt`:
+
+* **Roboto Mono** Bold - Copyright 2015 The Roboto Mono Project Authors - `Assets/fonts-roboto-mono/`
+* **Roboto** Regular and Bold - Copyright 2011 The Roboto Project Authors - `Assets/fonts-roboto/`

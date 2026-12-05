@@ -25,7 +25,12 @@ namespace VenusMusicVideo;
 /// dotnet run --project samples/VenusMusicVideo -- --stills 0:00,1:05,2:40 # PNG stills -> Output/
 /// dotnet run --project samples/VenusMusicVideo -- --track                 # print where the camera is, no GPU
 /// dotnet run --project samples/VenusMusicVideo -- --visible "Ishtar Terra" # when a place is in view
+/// dotnet run --project samples/VenusMusicVideo -- --stills 0:42 --stand-in-maps --overlay  # a check, no download
 /// </code>
+/// --stand-in-maps (with --stills, --render or the preview) draws the planet from small made-up maps instead of downloading the
+/// Magellan data - for checking the labels, the sound waves and the text quickly; --overlay (with --stills) adds the
+/// preview's information panel to each still and writes the first-run screen as status-screen.png; --seconds S closes
+/// the preview by itself after S seconds (a quick check that it runs).
 /// All times are SONG times (negative = the descent before the music). On the first run the app downloads the
 /// Magellan data from USGS into samples/VenusMusicVideo/downloaded (git-ignored) and builds the planet's maps there.
 /// </summary>
@@ -62,10 +67,11 @@ internal static class Program
                 return 0;
             }
 
-            if (options.TryGetValue("stills", out string stills)) return Stills(assets, script, stills);
+            if (options.TryGetValue("stills", out string stills)) return Stills(assets, script, stills, options.ContainsKey("stand-in-maps"), options.ContainsKey("overlay"));
             if (options.ContainsKey("render")) return Render(assets, script, options);
             double start = options.TryGetValue("start", out string s) ? ParseSongTime(s) : -script.LeadInSeconds;
-            return LiveRunner.Run(assets, script, start);
+            double closeAfter = options.TryGetValue("seconds", out string seconds) ? double.Parse(seconds, CultureInfo.InvariantCulture) : 0;
+            return LiveRunner.Run(assets, script, start, options.ContainsKey("stand-in-maps"), closeAfter);
         }
         catch (Exception e) when (e is FormatException or FileNotFoundException or DirectoryNotFoundException or ArgumentException or System.Net.Http.HttpRequestException or IOException)
         {
@@ -86,12 +92,24 @@ internal static class Program
     /// <summary>The colour map width the renderer can take.</summary>
     public static int ColorMapWidth(VenusRenderer renderer) => renderer.MaxTextureSize >= 16384 ? 16384 : 8192;
 
-    private static VenusRenderer CreateRendererWithMaps(AssetLocator assets, FlightScript script)
+    private static VenusRenderer CreateRendererWithMaps(AssetLocator assets, FlightScript script, bool standIn = false)
     {
+        if (standIn)
+        {
+            // No download: the gazetteer is used when it is there (else the built-in list of places), the maps are made up.
+            MapPreparation names = new MapPreparation(assets.DownloadFolder);
+            if (File.Exists(names.GazetteerPath)) names.LoadGazetteer();
+            VenusRenderer standInRenderer = new VenusRenderer(script.Width, script.Height, assets.FontFolder);
+            Console.WriteLine("Device: " + standInRenderer.Device.Backend + " - " + standInRenderer.Device.AdapterName);
+            standInRenderer.LoadStandInMaps();
+            LoadSongEnvelope(assets, standInRenderer);
+            return standInRenderer;
+        }
+
         MapPreparation maps = new MapPreparation(assets.DownloadFolder);
         maps.EnsureReadyWithConsoleProgress();
         maps.LoadGazetteer();
-        VenusRenderer renderer = new VenusRenderer(script.Width, script.Height);
+        VenusRenderer renderer = new VenusRenderer(script.Width, script.Height, assets.FontFolder);
         Console.WriteLine("Device: " + renderer.Device.Backend + " - " + renderer.Device.AdapterName);
         renderer.LoadMaps(maps.ColorMapPath(ColorMapWidth(renderer)), maps.ReliefMapPath);
         LoadSongEnvelope(assets, renderer);
@@ -118,7 +136,7 @@ internal static class Program
         double? to = options.TryGetValue("to", out string t) ? ParseSongTime(t) + script.LeadInSeconds : null;
         string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         string output = options.GetValueOrDefault("out") ?? Path.Combine(assets.OutputFolder, "Venus-" + stamp + ".mp4");
-        using VenusRenderer renderer = CreateRendererWithMaps(assets, script);
+        using VenusRenderer renderer = CreateRendererWithMaps(assets, script, options.ContainsKey("stand-in-maps"));
         using VideoExporter exporter = new VideoExporter(script, renderer, assets.SongPath, output, from, to);
         int lastPercent = -1;
         while (!exporter.IsFinished)
@@ -135,16 +153,23 @@ internal static class Program
         return 0;
     }
 
-    private static int Stills(AssetLocator assets, FlightScript script, string times)
+    private static int Stills(AssetLocator assets, FlightScript script, string times, bool standIn, bool overlay)
     {
         Directory.CreateDirectory(assets.OutputFolder);
-        using VenusRenderer renderer = CreateRendererWithMaps(assets, script);
+        using VenusRenderer renderer = CreateRendererWithMaps(assets, script, standIn);
+        if (overlay)
+        {
+            renderer.RenderStatus("Downloading the Magellan radar mosaic", "(the first-run screen, drawn once by --overlay for checking its text)", 0.4, 0.17);
+            SavePng(renderer, Path.Combine(assets.OutputFolder, "status-screen.png"));
+        }
+
         foreach (string item in times.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             double song = ParseSongTime(item);
             CameraPose pose = script.Sample(song + script.LeadInSeconds);
             renderer.Render(script, pose, script.FieldOfViewDegrees);
-            string path = Path.Combine(assets.OutputFolder, "still-song-" + FlightScript.FormatTime(song).Replace(':', '_') + ".png");
+            if (overlay) Overlay.Draw(renderer, renderer.Width, script, pose, new[] { "a still with the preview's panel (--overlay)" }, showHelp: true);
+            string path = Path.Combine(assets.OutputFolder, "still-song-" + FlightScript.FormatTime(song).Replace(':', '_') + (standIn ? "-stand-in" : string.Empty) + ".png");
             SavePng(renderer, path);
             Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0}  alt {1:N0} km  over {2:0.0},{3:0.0} {4}", path, pose.AltitudeKm, pose.SubLat, pose.SubLon, VenusFeatures.Nearest(pose.SubLat, pose.SubLon)));
         }

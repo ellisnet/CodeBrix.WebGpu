@@ -10,6 +10,7 @@ namespace CodeBrix.WebGpu.Graphics.Tests;
 /// The skybox on the GPU: each view direction shows its cube face, rotation / intensity / exposure, depth (geometry stays
 /// in front), blur, sRGB vs UNORM vs float targets, the default sky and allocation-free drawing.
 /// </summary>
+[Collection(nameof(RunAloneCollection))]
 public class SkyboxRendererTests : IClassFixture<GraphicsGpuFixture>
 {
     private const int Size = 48;
@@ -235,21 +236,28 @@ public class SkyboxRendererTests : IClassFixture<GraphicsGpuFixture>
         using SkyboxRenderer sky = context.CreateSkyboxRenderer();
         using HeadlessRenderTarget target = context.CreateHeadlessTarget(Size, Size, TextureFormat.RGBA8UnormSrgb);
         Camera camera = Looking(Vector3.Normalize(new Vector3(0f, 0.6f, -1f)), 1f);
-        long allocated = -1;
 
-        //Act
-        for (int round = 0; round < 4; round++)
+        long Round()
         {
+            long bytes;
             using GraphicsFrame frame = context.BeginFrame();
             using (RenderPass pass = frame.BeginRenderPass(target.View, Color4.Black))
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                for (int draw = 0; draw < 3; draw++) sky.Draw(pass, camera);
-                allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                bytes = ZeroAllocation.Measure(() =>
+                {
+                    for (int draw = 0; draw < 3; draw++) sky.Draw(pass, camera);
+                });
             }
 
             frame.Submit();
+            return bytes;
         }
+
+        //Act - three warm-up frames, then the measured ones (see ZeroAllocation)
+        Round();
+        Round();
+        Round();
+        long allocated = ZeroAllocation.Minimum(Round);
 
         //Assert - a blue sky
         (byte R, byte G, byte B, byte A) centre = TestPixels.At(target.ReadRgba(), Size, Size / 2, Size / 2);

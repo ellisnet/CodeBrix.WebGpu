@@ -12,6 +12,7 @@
     <File Path="THIRD-PARTY-NOTICES.txt" />
   </Folder>
   <Folder Name="/Samples/">
+    <Project Path="samples/WebGpuGraphicsDemo/WebGpuGraphicsDemo.csproj" />
     <Project Path="samples/WebGpuModelViewer/WebGpuModelViewer.csproj" />
     <Project Path="samples/WebGpuModelViewer.Android/WebGpuModelViewer.Android.csproj" />
   </Folder>

@@ -47,6 +47,10 @@ GENERAL
       CodeBrix.WebGpu.Skia's package readme.
   src/CodeBrix.WebGpu.Graphics/README.md
       CodeBrix.WebGpu.Graphics' package readme.
+  samples/WebGpuGraphicsDemo/README.md
+      The feature tour sample: its scenes, how to run it (live window or
+      headless PNG stills and frame sequences), the Drawing flavour switch,
+      and the credits for its models and fonts.
   samples/WebGpuModelViewer/README.md
       The model-viewer sample: what it shows, how to run it (live window or
       headless PNG frames) and the credits for its 3D models.
