@@ -108,7 +108,7 @@ public class PackageContentTests
 
         //Assert
         dependencies.Select(dependency => dependency.Id).Should().BeEquivalentTo(new[] { "SkiaSharp", "CodeBrix.WebGpu.Native.MitLicenseForever" });
-        dependencies.Single(dependency => dependency.Id == "SkiaSharp").Version.Should().Be("4.153.1");
+        dependencies.Single(dependency => dependency.Id == "SkiaSharp").Version.Should().Be("4.159.0");
         dependencies.Single(dependency => dependency.Id == "CodeBrix.WebGpu.Native.MitLicenseForever").Version.Should().Be(LibraryMetadata("CodeBrix.WebGpu.Native.PackageVersion"));
     }
 

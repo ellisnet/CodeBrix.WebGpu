@@ -310,7 +310,7 @@ Vulkan-on-Windows tests on non-Windows, AdoptVulkan where the platform has no
 Vulkan. TimingTests prints frames per second per tier (test output and
 bin/<config>/net10.0/skia-tier-timing.txt) and asserts only sanity.
 PackageContentTests checks the Skia nupkg of the same build (documents, no
-runtimes/, dependencies = SkiaSharp 4.153.1 + CodeBrix.WebGpu.Native.MitLicenseForever
+runtimes/, dependencies = SkiaSharp 4.159.0 + CodeBrix.WebGpu.Native.MitLicenseForever
 at exactly the pinned version); it skips in local mode, which packs nothing.
 
 The Graphics tests (tests/CodeBrix.WebGpu.Graphics.Tests) copy the same
@@ -895,7 +895,7 @@ very nupkg, including that its Native dependency is exactly V; (5) pack and
 push Skia and Graphics. The two packages do not depend on each other, so
 they can be published in either order after Native.
   Skia nuspec: dependencies CodeBrix.WebGpu.Native.MitLicenseForever V and
-  SkiaSharp 4.153.1, nothing else. Graphics nuspec: exactly three
+  SkiaSharp 4.159.0, nothing else. Graphics nuspec: exactly three
   dependencies - CodeBrix.WebGpu.Native.MitLicenseForever V,
   CodeBrix.Imaging.ApacheLicenseForever (the published version that replaces
   the temporary pin, see VERSIONS AND DEPENDENCY PINS) and
@@ -936,7 +936,7 @@ THE PUBLISH SEQUENCE (all three packages, from the repository root)
      commit.
   4. dotnet pack src/CodeBrix.WebGpu.Skia -c Release -o <folder>
      Check: dependencies = CodeBrix.WebGpu.Native.MitLicenseForever V and
-     SkiaSharp 4.153.1 only; lib dll + xml and the five documents (README.md
+     SkiaSharp 4.159.0 only; lib dll + xml and the five documents (README.md
      = src/CodeBrix.WebGpu.Skia/README.md); no runtimes/. Publish.
   5. dotnet pack src/CodeBrix.WebGpu.Graphics -c Release -o <folder>
      Check: dependencies = CodeBrix.WebGpu.Native.MitLicenseForever V,
@@ -1047,7 +1047,7 @@ created on a GRContext over Vulkan, Metal or Direct3D 12 gets the zero-copy
 path. The library picks the tier and REPORTS it.
 
 SkiaSharp facts that shaped the design (probed by reflection over SkiaSharp
-4.153.1, net10.0):
+4.159.0, net10.0):
   * GRContext.CreateVulkan / CreateMetal / CreateDirect3D exist; the Linux and
     Windows natives contain the Vulkan backend, Windows also Direct3D, macOS
     Metal (macOS has no Vulkan in SkiaSharp).

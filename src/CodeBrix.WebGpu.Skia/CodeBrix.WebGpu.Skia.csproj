@@ -73,7 +73,7 @@
     the SkiaSharp native assets for its platforms (SkiaSharp.NativeAssets.Linux and so on).
   -->
   <ItemGroup>
-    <PackageReference Include="SkiaSharp" Version="4.153.1" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
   </ItemGroup>
 
   <!--
