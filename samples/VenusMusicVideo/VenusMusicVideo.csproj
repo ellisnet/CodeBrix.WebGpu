@@ -22,7 +22,7 @@
   -->
   <ItemGroup>
     <PackageReference Include="CodeBrix.Sdl3.ZlibLicenseForever" Version="1.0.275.85" />
-    <PackageReference Include="CodeBrix.Audio.MitLicenseForever" Version="1.0.283.1382" />
+    <PackageReference Include="CodeBrix.Audio.MitLicenseForever" Version="1.0.312.48" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.153.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.153.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.153.1" />

@@ -16,7 +16,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="xunit.v3" Version="4.0.2" />
-    <PackageReference Include="SilverAssertions.ApacheLicenseForever" Version="1.0.248.1071" />
+    <PackageReference Include="SilverAssertions.ApacheLicenseForever" Version="1.0.335.145" />
     <!--
       The library references SkiaSharp alone and leaves the native assets to the application; the tests are an
       application. SkiaSharp itself brings the macOS and Windows native assets on net10.0; Linux needs this one.

@@ -17,7 +17,7 @@
 
   <ItemGroup>
     <PackageReference Include="CodeBrix.YamlParse.MitLicenseForever" Version="1.0.252.1219" />
-    <PackageReference Include="CodeBrix.Templating.BsdLicenseForever" Version="1.0.284.213" />
+    <PackageReference Include="CodeBrix.Templating.BsdLicenseForever" Version="1.0.340.493" />
   </ItemGroup>
 
   <ItemGroup>
