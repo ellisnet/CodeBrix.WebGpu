@@ -92,7 +92,7 @@
 
   <ItemGroup Condition="'$(UseLocalNativeProject)' != 'true'">
     <!-- The PUBLISHED CodeBrix.WebGpu.Native.MitLicenseForever version this package depends on; moves with every Native publish (MAINTAINER-README.txt, HOW SKIA AND GRAPHICS REFERENCE NATIVE). -->
-    <PackageReference Include="CodeBrix.WebGpu.Native.MitLicenseForever" Version="1.0.300.210" />
+    <PackageReference Include="CodeBrix.WebGpu.Native.MitLicenseForever" Version="1.0.341.200" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseLocalNativeProject)' == 'true'">
