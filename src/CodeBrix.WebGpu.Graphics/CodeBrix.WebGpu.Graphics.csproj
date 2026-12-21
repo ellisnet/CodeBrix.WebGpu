@@ -129,19 +129,9 @@
     from nuget.org. They are the package's only dependencies besides CodeBrix.WebGpu.Native.
   -->
   <ItemGroup>
-    <PackageReference Include="CodeBrix.Imaging.ApacheLicenseForever" Version="1.0.340.453" />
+    <PackageReference Include="CodeBrix.Imaging.ApacheLicenseForever" Version="1.0.354.1340" />
     <PackageReference Include="CodeBrix.Graphics3D.Gltf2.MitLicenseForever" Version="1.0.340.1047" />
   </ItemGroup>
-
-  <!--
-    TEMPORARY: local feed until CodeBrix.Imaging is published. CodeBrix.WebGpu.Graphics pins an unpublished
-    CodeBrix.Imaging.ApacheLicenseForever built from source; every project that restores that pin carries this same
-    block. Once Imaging is published, follow MAINTAINER-README.txt (VERSIONS AND DEPENDENCY PINS, TEMPORARY IMAGING
-    PIN): pin the published version and delete every block marked "TEMPORARY: local feed".
-  -->
-  <PropertyGroup Condition="Exists('$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed')">
-    <RestoreAdditionalProjectSources>$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed</RestoreAdditionalProjectSources>
-  </PropertyGroup>
 
   <!--
     The icon, LICENSE and the third-party notices come from the repo root and cover every package; the README

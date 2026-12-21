@@ -15,21 +15,11 @@
 
   <ItemGroup>
     <PackageReference Include="CodeBrix.Graphics3D.Gltf2.MitLicenseForever" Version="1.0.340.1047" />
-    <PackageReference Include="CodeBrix.Sdl3.ZlibLicenseForever" Version="1.0.341.256" />
+    <PackageReference Include="CodeBrix.Sdl3.ZlibLicenseForever" Version="1.0.354.110" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
   </ItemGroup>
-
-  <!--
-    TEMPORARY: local feed until CodeBrix.Imaging is published. CodeBrix.WebGpu.Graphics pins an unpublished
-    CodeBrix.Imaging.ApacheLicenseForever built from source; every project that restores that pin carries this same
-    block. Once Imaging is published, follow MAINTAINER-README.txt (VERSIONS AND DEPENDENCY PINS, TEMPORARY IMAGING
-    PIN): pin the published version and delete every block marked "TEMPORARY: local feed".
-  -->
-  <PropertyGroup Condition="Exists('$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed')">
-    <RestoreAdditionalProjectSources>$(HOME)/ClaudeHome/webgpu-drawing-parity-2026-12-01/local-feed</RestoreAdditionalProjectSources>
-  </PropertyGroup>
 
   <!--
     The Native project's committed native libraries, copied to the output under runtimes/<rid>/native/ - the layout

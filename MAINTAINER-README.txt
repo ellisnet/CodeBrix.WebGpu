@@ -975,32 +975,6 @@ VERSIONS AND DEPENDENCY PINS
   PackageContentTests read it from the library's AssemblyMetadata), and it
   moves with every Native publish that Skia/Graphics should pick up
   (HOW SKIA AND GRAPHICS REFERENCE NATIVE, above).
-  TEMPORARY IMAGING PIN (the text facility, 2026 parity work): Graphics pins
-  CodeBrix.Imaging.ApacheLicenseForever 1.0.335.1234, a package built from
-  CodeBrix.Imaging's unpublished source (TextShaper / ShapedGlyph,
-  Font.RenderGlyphOutline and TryGetGlyphMetrics, FontMetrics.XHeight /
-  CapHeight, which the text facility uses), restored from a local folder
-  through a RestoreAdditionalProjectSources block marked "TEMPORARY: local
-  feed" (the same block, word for word, in every project that restores the
-  pin: the Graphics library and test projects and the four sample projects,
-  whose reference to the Graphics project brings the pin with it). This is
-  the ONE place that says how to undo it. When CodeBrix.Imaging is published
-  (it must be published BEFORE Graphics, from the same source or later):
-    1. src/CodeBrix.WebGpu.Graphics/CodeBrix.WebGpu.Graphics.csproj - set the
-       CodeBrix.Imaging.ApacheLicenseForever PackageReference to the
-       published version and delete its TEMPORARY block;
-    2. tests/CodeBrix.WebGpu.Graphics.Tests/PackageContentTests.cs - the
-       Imaging version in package_depends_on_native_imaging_and_gltf2_only
-       becomes that same published version;
-    3. delete the TEMPORARY block from
-       tests/CodeBrix.WebGpu.Graphics.Tests/CodeBrix.WebGpu.Graphics.Tests.csproj,
-       samples/WebGpuGraphicsDemo/WebGpuGraphicsDemo.csproj,
-       samples/WebGpuModelViewer/WebGpuModelViewer.csproj,
-       samples/WebGpuModelViewer.Android/WebGpuModelViewer.Android.csproj and
-       samples/VenusMusicVideo/VenusMusicVideo.csproj;
-    4. `grep -rn "TEMPORARY: local feed" --include=*.csproj .` must then find
-       nothing; restore, build and test as usual (nuget.org only again).
-  Do not publish Graphics before that.
   JPEG XL FOLLOW-UP: DONE. The CodeBrix.Imaging pin moved from 1.0.285.619 to
   1.0.287.220 (JPEG XL stills, animation and HDR). Graphics decodes JPEG XL
   textures to sRGB (Images/ImageUpload.JxlTextureDecoder: TargetColor Srgb,

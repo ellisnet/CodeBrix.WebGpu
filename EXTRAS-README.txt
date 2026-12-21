@@ -85,7 +85,7 @@ Its README.md says how to run it and credits the CC0 models and the fonts
 
     samples/WebGpuModelViewer.Android/
 
-The same sample as an Android application (net10.0-android, SDL activity): it
+The same sample as an Android application (net11.0-android37.1, SDL activity): it
 links the desktop sample's sources and models and renders into the device's
 window through the same packages. Its README.md says how to build and install
 it.
