@@ -6,8 +6,8 @@ wgpu-hal/ and naga/ - never to the vendored trees, which stay byte-identical to 
 archives. Unified diffs relative to wgpu-native-tools/ with a/ b/ prefixes:
 `patch -p1` (bash), `git apply -p1` (Windows), in name order. 0001 and 0002 make
 the build possible; 0003-0009, 0011 and 0013 fix behaviour inside wgpu-native's own
-source, 0010 and 0012 inside wgpu-hal's and 0014 inside naga's (the reason those two crates have
-folders of their own, beside vendor/), one concern each, and
+source, 0010 and 0012 inside wgpu-hal's, 0014 inside naga's and 0015 inside both (the reason
+those two crates have folders of their own, beside vendor/), one concern each, and
 carry their upstream provenance in the text above the diff (both tools ignore
 it). Every behaviour patch is fenced by a test in tests/CodeBrix.WebGpu.Native.Tests
 that fails on the unpatched engine.
@@ -169,5 +169,17 @@ that fails on the unpatched engine.
     kernels ported from C (CodeBrix.Graphics3D.Cycles) depend on it. Fenced by
     NanComparisonTests (Vulkan). No upstream fix: the same line is in gfx-rs/wgpu
     trunk on 2026-12-22.
+
+0015-vulkan-intel-windows-preserve-nan.patch
+    naga/src/back/spv/writer.rs + wgpu-hal/src/vulkan/adapter.rs: on Intel's
+    proprietary Windows Vulkan driver every shader the engine writes declares the
+    SignedZeroInfNanPreserve execution mode (32-bit floats, and 16-bit ones when it
+    uses them). Without it that driver compiles as if NaNs did not exist: `x != x` is
+    false and `x == x` true for a NaN, and 0/0 is 1, whatever 0014 writes (measured on
+    an Intel UHD Graphics 770, driver 32.0.101.7095). Only that driver is asked, and
+    only when it reports the mode; every other one gets the same SPIR-V, byte for
+    byte. To add a driver: driver_needs_nan_preserve in adapter.rs. Fenced by
+    NanComparisonTests (Vulkan; on Intel under Windows every case of it fails without
+    the patch). No upstream fix: wgpu 29.0.3 never uses float controls.
 
 Record a new patch in UPSTREAM.txt and BUILD-PROVENANCE.txt.

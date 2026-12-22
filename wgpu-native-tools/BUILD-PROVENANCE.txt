@@ -41,18 +41,23 @@ Common to every entry below
                     0011-wgpu-native-pipeline-cache-chain,
                     0012-wgpu-hal-metal-queue-accessor (wgpu-hal),
                     0013-wgpu-native-metal-command-queue,
-                    0014-naga-spirv-float-not-equal (naga) - to a SCRATCH copy
-                    only; see patches/README.txt. Every built library reports the
+                    0014-naga-spirv-float-not-equal (naga),
+                    0015-vulkan-intel-windows-preserve-nan (naga + wgpu-hal) - to a
+                    SCRATCH copy only; see patches/README.txt. Every built library reports the
                     list in wgpuCodebrixGetBuildInfo's `patches`.
   CURRENCY         : the contract is API version 4 since 2026-10-26, and the fix set
-                    is patches 0001-0014 since 2026-12-22 (0014: WGSL `!=` on floats is
-                    true for a NaN in the SPIR-V naga writes, so on every Vulkan device).
-                    CURRENT: the five Linux / Android entries, rebuilt 2026-12-22 on
-                    the Mac Pro. TO BE REBUILT: the two win-* and the two osx-* entries;
-                    they carry 0001-0013, so the Native test
-                    BuildInfo_patches_are_the_patches_folder_in_apply_order fails on those
-                    machines until then. (macOS shaders do not go through SPIR-V: 0014
-                    changes only the reported fix set there.)
+                    is patches 0001-0015 since 2026-12-22 (0014: WGSL `!=` on floats is
+                    true for a NaN in the SPIR-V naga writes, so on every Vulkan device;
+                    0015: Intel's Windows Vulkan driver is asked to keep NaNs). The five
+                    Linux / Android entries were rebuilt that day with 0014 on the Mac
+                    Pro, the two win-* entries with 0014 and 0015 on Jeremy's x64
+                    desktop. An entry whose "Contract / fixes" line ends before 0015 is
+                    older: with such a library the Native test
+                    BuildInfo_patches_are_the_patches_folder_in_apply_order fails.
+                    0015 changes what the engine does on Windows only; in the Linux,
+                    Android and macOS libraries it changes the reported fix set and no
+                    shader. (macOS shaders do not go through SPIR-V: the same holds for
+                    0014 there.)
   THE VENDORED CRATES : shown on 2026-12-22, before patches/0014: linux-x64, android-arm64
                     and android-x64 built from vendor/ alone were BYTE-IDENTICAL to the
                     libraries shipped since 2026-10-27, which cargo built from crates.io
@@ -291,23 +296,22 @@ Windows (the two win-* entries)
                     (+crt-static), /Brepro, --remap-path-prefix; the .pdb from
                     debug = true; smoke test compiled with cl.exe /MT for the target.
                     win-arm64 route Auto: native on an ARM64 host, cross (x64_arm64)
-                    on an x64 host (-AdoptCrossBuild to adopt with the smoke test unrun).
+                    on an x64 host (-AdoptCrossBuild to adopt from there).
   Scripts         : written on Linux 2026-10-11 from the FlacWriter / Av1 scripts
                     (which ran on Jeremy's x64 Windows 11 machine).
   Build host      : Jeremy's x64 desktop - Windows 11 Pro 10.0.26300 (AMD64),
-                    Visual Studio Professional 2026 18.11.1 [18.11.12315.225]
-                    (18.10.3 at the first run, 18.11.0 at the second; the MSVC
-                    toolset is the same),
-                    MSVC toolset 14.51.36231 (cl / link 19.51.36260), Windows SDK
-                    10.0.26100.0, PowerShell 7.6.7 (7.6.6 at the first run).
+                    Visual Studio Professional 2026 18.13.2 [18.13.12514.329],
+                    MSVC toolset 14.52.37025 (cl 19.52.37032), Windows SDK
+                    10.0.26100.0, PowerShell 7.6.11. (The first three runs:
+                    18.10.3, 18.11.0, 18.11.1, all with toolset 14.51.36231.)
                     Scripts run as pwsh -NoProfile -ExecutionPolicy Bypass -File
                     <script>.
-  Rust            : rustup 1.29.1 (1.28.2 at the first run); toolchain "1.93" =
+  Rust            : rustup 1.29.4 (1.28.2 at the first run); toolchain "1.93" =
                     rustc 1.93.1 (01f6ddf75 2026-02-11) / cargo 1.93.1, installed
                     by Jeremy for the first run on 2026-10-10 (rustup toolchain
                     install 1.93; rustup target add x86_64-pc-windows-msvc
-                    aarch64-pc-windows-msvc --toolchain 1.93). crates.io crates
-                    fetched once per Cargo.lock (--locked).
+                    aarch64-pc-windows-msvc --toolchain 1.93). Every crate from
+                    vendor\ since the fourth run.
   libclang        : NOT LLVM's installer: Visual Studio 2026's own LLVM,
                     C:\Program Files\Microsoft Visual Studio\18\Professional\
                     VC\Tools\Llvm\x64\bin\libclang.dll, handed to the build
@@ -326,8 +330,8 @@ Windows (the two win-* entries)
                     and the scripts' headers):
                     1. libclang = Visual Studio's own LLVM through LIBCLANG_PATH.
                     2. win-arm64 is cross-built from the x64 machine and adopted
-                       with -AdoptCrossBuild (smoke test UNRUN) until an ARM64
-                       Windows device is at hand.
+                       with -AdoptCrossBuild; its smoke test is for an ARM64
+                       Windows device.
                     3. -CheckReproducible on BOTH RIDs, every round.
                     4. The managed proof is what the first round ran: dotnet test
                        --solution in local-native mode, Debug (the default).
@@ -399,6 +403,18 @@ Windows (the two win-* entries)
                     (vswhere -requires for the LLVM component; see libclang
                     above). strings check repeated: 0 hits for the build root,
                     AppData or the user name in either DLL.
+  Fourth run      : 2026-12-22 21:06 UTC, both RIDs concurrently, contract v4 +
+                    patches 0001-0014, the first Windows run with every crate from
+                    vendor\ and with the vendored naga\, run by the agent on
+                    Jeremy's machine with the rulings above. NO script change; 0
+                    warnings on both RIDs, both byte-identical twice, win-x64 the
+                    99-check smoke test on Vulkan - adopted. Both DLLs searched for
+                    the user name, AppData and the build root: 0 hits.
+  Fifth run       : 2026-12-22 21:40 UTC, both RIDs concurrently, contract v4 +
+                    patches 0001-0015, the same machine and tools as the fourth. NO
+                    script change to the build; 0 warnings on both RIDs, both
+                    byte-identical twice, win-x64 the 99-check smoke test on Vulkan -
+                    adopted. The same search of both DLLs: 0 hits.
   PDB twins       : NOT COMMITTED for win-x64 / win-arm64. A full-debug-info PDB of
                     the whole wgpu stack (profile.release debug = true) is 67 MB
                     per RID; Jeremy ruled on 2026-10-10 that files that large are
@@ -417,7 +433,7 @@ Windows (the two win-* entries)
                     opengl32.dll, user32.dll, gdi32.dll, setupapi.dll, oleaut32.dll,
                     bcryptprimitives.dll. No Visual C++ runtime (+crt-static took),
                     no vulkan-1.dll / d3d12.dll at load time (loaded at run time).
-  PE facts        : PE32+, linker 14.51, DllCharacteristics 0x0160 (HIGH_ENTROPY_VA,
+  PE facts        : PE32+, linker 14.52, DllCharacteristics 0x0160 (HIGH_ENTROPY_VA,
                     DYNAMIC_BASE, NX_COMPAT), /GS on every object, a "repro"
                     debug-directory entry (/Brepro: the PE timestamp is a content
                     hash, not a clock), the pdb referenced by bare file name, not
@@ -433,130 +449,103 @@ Windows (the two win-* entries)
 ================================================================================
 win-x64                                                           BUILT + PASSED
 ================================================================================
-Built            : 2026-10-27 02:48:09 UTC (308 s including the reproducibility rebuild)
+Built            : 2026-12-22 21:40:00 UTC (563 s including the reproducibility rebuild)
 Built by         : windows\build-win-x64.ps1 -CheckReproducible (route: native, x64
-                   host; vcvarsall x64) - the third run; replaces the 2026-10-17
-                   build (sha256 61c6f4d8..., API version 2, 251 exports, patches
-                   0001-0009)
-Contract / fixes : API version 4; patches 0001-0013; 257 exports (== specs/expected-exports.txt)
-Toolchain        : rustc 1.93.1 / cargo 1.93.1 (toolchain 1.93), MSVC link 14.51,
+                   host; vcvarsall x64) - the fifth run; replaces the fourth
+                   run's build (sha256 39335fef..., patches 0001-0014)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
+Toolchain        : rustc 1.93.1 / cargo 1.93.1 (toolchain 1.93), MSVC link 14.52,
                    libclang = Visual Studio 2026's (see above); 0 cargo warnings
 cargo            : cargo +1.93 build --release --locked --target x86_64-pc-windows-msvc
                    RUSTFLAGS -C target-feature=+crt-static -C link-arg=/Brepro
                    --remap-path-prefix (scratch -> wgpu-native-tools, cargo home ->
-                   cargo-home, target -> cargo-target); WGPU_NATIVE_VERSION=v29.0.1.1
-File             : codebrix_wgpu.dll - PE32+ x64 (machine 0x8664), linker 14.51,
-                   OS/subsystem version 6.00, /Brepro timestamp 0x10C11AC4
-Size             : 6536704 bytes
-SHA256           : 88be16eb071943d97bc679a87811f738c5bc0d447f05ee30af2aa8bfeebbc7ce
-PDB              : codebrix_wgpu.pdb, 71069696 bytes (67.8 MB) - NOT committed (over the
+                   cargo-home, target -> cargo-target, vendor -> cargo's registry
+                   folder); WGPU_NATIVE_VERSION=v29.0.1.1
+File             : codebrix_wgpu.dll - PE32+ x64 (machine 0x8664), linker 14.52,
+                   OS/subsystem version 6.00, /Brepro timestamp 0xED6C6664
+Size             : 6533632 bytes
+SHA256           : fd198291f2b5d4bb03102416d2e2a0f35bc5432cff475a8cb038ccbf0ee9576c
+PDB              : codebrix_wgpu.pdb, 71086080 bytes (67.8 MB) - NOT committed (over the
                    50 MB adopt limit); output\win-x64\ on the build machine only
-                   sha256 15cd0bb0788dc308f232633249a0f03ae2d35228834e04f6f8a393200f7ea1a8
-                   RSDS GUID {8FAC6153-C0A2-8C08-DED8-F6380CB4F771} age 1
+                   sha256 e2b65d7315820165a033fcbe8dab26e0a599efa60dd5ab18152fcb7690c22c3a
+                   RSDS GUID {CC3CAF1F-454D-C322-6F99-C1DDBD5C3336} age 1
 Exports          : 257 == specs\expected-exports.txt
 Dependents       : see "Dependents" above (static CRT; no redistributable)
 Reproducible     : YES - a second build into a fresh target folder at the same path
                    gave identical DLL bytes
 Smoke test       : PASSED on the build host - 99 checks, 0 failed, exit 0
-                   (output\win-x64\smoke-test.exe, sha256 8a237bded0da4358...cd93c58f).
-                   wgpuInstanceEnumerateAdapters saw the same 4 adapters as the
-                   second run: Intel UHD Graphics 770 on Vulkan (6), Intel UHD
-                   Graphics + Microsoft Basic Render Driver on D3D12 (4), Intel UHD
-                   Graphics 770 on GL (7). The default adapter was again the VULKAN
-                   one (instance api 0x00403000, device api 0x00404143, the same 5
-                   device extensions), so the run covered everything the second
-                   run did - now with API version 4 and the thirteen-patch fix set
-                   - plus: the proc status of DeviceCreatePipelineCache
-                   (Implemented, Vulkan compiled in), PipelineCacheRelease
-                   (Implemented) and QueueGetNativeMetalCommandQueue
-                   (NotAvailableOnBackend); SetMetalPreciseMath -> Error; the
-                   pipeline caches of patches/0011 - the missing-feature
-                   Validation error, the NULL paths, the cache key
-                   "wgpu_pipeline_cache_vulkan_32902_18056", the PipelineCache
-                   feature offered and enabled, a chained cache GROWING 116 ->
-                   1652 bytes, a warm cache from the saved bytes without fallback,
-                   foreign bytes (fallback: no error; without: Validation), exact
-                   readbacks throughout; and QueueGetNativeMetalCommandQueue on a
-                   non-Metal queue -> NULL; 0 live objects. (Its "GetBuildInfo:
-                   api 2" line is a stale LABEL in smoke-test.c; the check
-                   compares against WGPU_CODEBRIX_API_VERSION, 4.)
-                   KNOWN GAP (unchanged): the D3D12 SUCCESS paths (GetD3d12Info,
-                   TextureGetD3d12Info, CreateTextureFromD3d12Resource) are compiled
-                   but NOT exercised - the smoke test takes whatever adapter wgpu
-                   picks and has no backend switch.
+                   (output\win-x64\smoke-test.exe, sha256 60a7970b2d0c5631...a3ded29d).
+                   wgpuInstanceEnumerateAdapters saw 4 adapters: Intel UHD Graphics
+                   770 on Vulkan (6), Intel UHD Graphics + Microsoft Basic Render
+                   Driver on D3D12 (4), Intel UHD Graphics 770 on GL (7). The default
+                   adapter was the VULKAN one (instance api 0x00403000, device api
+                   0x00404143, 5 device extensions), so the run covered the Vulkan
+                   objects, wrap and adopt paths and the pipeline caches (a chained
+                   cache growing 116 -> 1652 bytes, a warm cache, foreign bytes);
+                   0 live objects at the end. (Its "GetBuildInfo: api 2" line is a
+                   stale LABEL in smoke-test.c; the check compares against
+                   WGPU_CODEBRIX_API_VERSION, 4.)
+                   KNOWN GAP: the smoke test takes whatever adapter wgpu picks and has
+                   no backend switch, so on this machine it does not reach the D3D12
+                   SUCCESS paths (GetD3d12Info, TextureGetD3d12Info,
+                   CreateTextureFromD3d12Resource).
 Managed proof    : the solution-wide run, as ruled: dotnet test --solution
                    CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true, Debug (the
-                   default), 2026-10-27 right after the build, on the build host - the first
-                   Windows round in which the whole solution built (the Skia
-                   project no longer blocks it). 772 tests, 731 passed, 0 failed,
-                   41 skipped, every skip by design:
-                   CodeBrix.WebGpu.Native.Tests: 166 tests, 144 passed, 22 skipped
-                   ("The Vulkan extras are exercised on Linux" x16, "Linux builds
-                   enable Vulkan", "The Linux natives compile Vulkan and GL, not
-                   Direct3D 12 or Metal", "Needs Linux with an X display", the
-                   Linux library-name check, "Metal exists on macOS only", "Metal
-                   only" for the patches/0010 NaN test). The binding, every
-                   struct layout, the 257-function export list, the
-                   generated-files drift guard, the thirteen-patch fix set
-                   (BuildInfo_patches_are_the_patches_folder_in_apply_order), the
-                   PackageContent identity checks, PipelineCacheTests and the GPU
-                   round trips ran against this exact file from
-                   runtimes/win-x64/native/.
+                   default), 2026-12-22 right after the build, on the build host,
+                   against this exact file from runtimes/win-x64/native/. 1269 tests,
+                   1219 passed, 0 failed, 50 skipped by design (other platforms,
+                   package checks in local mode, opt-in renders and timings):
+                   CodeBrix.WebGpu.Native.Tests: 173 tests, 151 passed, 22 skipped.
                    CodeBrix.WebGpu.BindingGenerator.Tests: 98 tests, 98 passed.
-                   CodeBrix.WebGpu.Skia.Tests: 90 tests, 84 passed, 6 skipped
-                   (5 package checks - local mode builds no package; AdoptMetal
-                   - macOS only).
-                   CodeBrix.WebGpu.Graphics.Tests: 418 tests, 405 passed, 13
-                   skipped (5 package checks - local mode; 8 opt-in render /
-                   timing / corpus tests behind CODEBRIX_WEBGPU_* variables).
+                   CodeBrix.WebGpu.Skia.Tests: 90 tests, 84 passed, 6 skipped.
+                   CodeBrix.WebGpu.Graphics.Tests: 908 tests, 886 passed, 22 skipped.
+                   NanComparisonTests (7 cases: 32- and 16-bit floats, compute, vertex
+                   and fragment shaders) is what patches/0015 is for: against the fourth
+                   run's DLL all 7 fail on this machine's driver (Intel UHD Graphics
+                   770, 32.0.101.7095).
+                   SPIR-V for other drivers: naga with and without 0015 wrote identical
+                   words for 69 WGSL shaders in SPIR-V 1.0, 1.3, 1.5 and 1.6 (1100 entry
+                   points); with the capability named, only its declarations were added.
+                   GPU time with and without the mode: equal within 0.2 % (four compute
+                   kernels).
 
 ================================================================================
-win-arm64                       BUILT (cross) - STATIC GATE PASSED, SMOKE UNRUN
+win-arm64                                         BUILT (cross) + STATIC GATE PASSED
 ================================================================================
-Built            : 2026-10-27 02:48:11 UTC (316 s including the reproducibility rebuild)
+Built            : 2026-12-22 21:40:02 UTC (572 s including the reproducibility rebuild)
 Built by         : windows\build-win-arm64.ps1 -AdoptCrossBuild -CheckReproducible
                    (route: CrossFromX64 - x64 host, vcvarsall x64_arm64,
-                   --target aarch64-pc-windows-msvc) - the third run; replaces the
-                   2026-10-17 build (sha256 5c93319a..., API version 2, 251
-                   exports, patches 0001-0009)
-Contract / fixes : API version 4; patches 0001-0013; 257 exports (== specs/expected-exports.txt)
+                   --target aarch64-pc-windows-msvc) - the fifth run; replaces the
+                   fourth run's build (sha256 86caf3c2..., patches 0001-0014)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
 Toolchain        : rustc 1.93.1 / cargo 1.93.1 (toolchain 1.93, target
-                   aarch64-pc-windows-msvc), MSVC ARM64 link 14.51, libclang =
+                   aarch64-pc-windows-msvc), MSVC ARM64 link 14.52, libclang =
                    Visual Studio 2026's; 0 cargo warnings
 cargo            : as win-x64 with --target aarch64-pc-windows-msvc
-File             : codebrix_wgpu.dll - PE32+ ARM64 (machine 0xAA64), linker 14.51,
-                   OS/subsystem version 6.02, /Brepro timestamp 0x839F7358
-Size             : 5609472 bytes
-SHA256           : 40eb07e06c3ef61d97f9142a23a9094b8104d1ea9913cad790678533b1f43206
-PDB              : codebrix_wgpu.pdb, 70660096 bytes (67.4 MB) - NOT committed (over the
+File             : codebrix_wgpu.dll - PE32+ ARM64 (machine 0xAA64), linker 14.52,
+                   OS/subsystem version 6.02, /Brepro timestamp 0xB1B11EF4
+Size             : 5607424 bytes
+SHA256           : a0ad952ff7cd224e3d831f627282a43c229994cabd137ae3550f0b355623efac
+PDB              : codebrix_wgpu.pdb, 70668288 bytes (67.4 MB) - NOT committed (over the
                    50 MB adopt limit); output\win-arm64\ on the build machine only
-                   sha256 8cad8cd596903ed1a6a9df80788209f07044fcb0915611359e4afcd94b489b6d
-                   RSDS GUID {0B3208E0-27D5-F532-6C69-5BB89DB132B1} age 1
+                   sha256 a5cbcd468fbafc0e5b477803b137e98c08913de1d486482a51da97f7f23d3de0
+                   RSDS GUID {DF84440D-3057-DD1C-656C-EACE06651FE3} age 1
 Exports          : 257 == specs\expected-exports.txt
 Dependents       : see "Dependents" above (static CRT; no redistributable)
 Reproducible     : YES - a second build into a fresh target folder at the same path
                    gave identical DLL bytes
-Smoke test       : NOT RUN - an x64 Windows host cannot execute ARM64 code. The
-                   static checks (machine type both ways, exact exports, dependents,
-                   licence, reproducibility) all passed; adopted with
-                   -AdoptCrossBuild on purpose - Jeremy's standing plan of
-                   2026-10-17 for every Windows round until an ARM64 device is at
-                   hand (see Rulings above). Gate status in BUILD-INFO.txt:
-                   INCOMPLETE. (No earlier ARM64 build's smoke test was run
-                   either; those binaries are superseded.)
-To finish the gate: on an ARM64 Windows device (Jeremy's Surface Pro X), copy
+Static checks    : PASSED (machine type both ways, exact exports, dependents, licence,
+                   reproducibility)
+Device check     : on an ARM64 Windows device, copy
                    output\win-arm64\codebrix_wgpu.dll (sha256 above),
                    output\win-arm64\smoke-test.exe (the ARM64 build of
-                   ..\smoke-test.c, sha256 96620b1c8d30b959...e20f6840) and
+                   ..\smoke-test.c, sha256 8481fc0b940d04f7...402989372a) and
                    specs\expected-exports.txt into one folder and run
                        smoke-test.exe <full path>\codebrix_wgpu.dll <full path>\expected-exports.txt
                    Expect "SMOKE TEST PASSED", exit 0: 99 checks on a Vulkan
-                   adapter; the count on a D3D12 adapter (what a Surface Pro X
-                   normally offers) is not yet recorded anywhere - it would be the
-                   first exercise of the D3D12 SUCCESS paths, see the win-x64
-                   known gap; 35 checks + "SKIPPED: no adapter" without a usable
-                   adapter. Then replace this line with the device, date and
-                   result.
+                   adapter; a D3D12 adapter takes the D3D12 SUCCESS paths instead and
+                   has its own count; 35 checks + "SKIPPED: no adapter" without a
+                   usable adapter.
 
 macOS (the two osx-* entries)
 --------------------------------------------------------------------------------

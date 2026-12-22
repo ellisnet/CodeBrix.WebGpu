@@ -35,7 +35,7 @@ are covered below.
      upstream-downloads/ as well.
      wgpu-native-tools/naga/ is an unmodified copy of the naga 29.0.3 crate
      (gfx-rs/wgpu, crates.io; "MIT OR Apache-2.0", used under MIT), vendored in
-     the same way because patches/0014 changes it.
+     the same way because patches/0014 and 0015 change it.
      wgpu-native-tools/vendor/ holds unmodified copies of every other Rust crate
      named in wgpu-native-tools/codebrix-wgpu/Cargo.lock, one folder per crate
      and version. Each folder carries its crate's own licence declaration

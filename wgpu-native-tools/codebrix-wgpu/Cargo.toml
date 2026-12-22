@@ -16,7 +16,7 @@
 #
 # "wgpu-hal" and "naga" have folders of their own (../wgpu-hal, ../naga: the unmodified crates.io
 # archives of the versions Cargo.lock pins; UPSTREAM.txt) because patches change them (0010 + 0012: the
-# Metal backend; 0014: the SPIR-V writer): [patch.crates-io] below replaces the crates with the patched
+# Metal backend; 0014: the SPIR-V writer; 0015: the SPIR-V writer and the Vulkan backend): [patch.crates-io] below replaces the crates with the patched
 # scratch copies. Every other crate comes from ../vendor (.cargo/config.toml).
 # Same version, so every dependent resolves exactly as before; their lock entries have no source/checksum.
 #
@@ -84,7 +84,8 @@ objc2-metal = { version = "0.3", default-features = false, features = [
 # uses the vendored, patched copy in place of the crates.io crate. Nothing is fetched for it.
 [patch.crates-io]
 wgpu-hal = { path = "../wgpu-hal" }
-# patches/0014 (WGSL `!=` on floats in SPIR-V) edits naga in the same way.
+# patches/0014 (WGSL `!=` on floats in SPIR-V) and 0015 (NaNs on Intel's Windows Vulkan driver; it
+# edits wgpu-hal too) edit naga in the same way.
 naga = { path = "../naga" }
 
 # The shipped profile. strip is NOT set: the build scripts keep an unstripped twin (debug = true

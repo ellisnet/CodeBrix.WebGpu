@@ -16,3 +16,4 @@
 0012-wgpu-hal-metal-queue-accessor
 0013-wgpu-native-metal-command-queue
 0014-naga-spirv-float-not-equal
+0015-vulkan-intel-windows-preserve-nan

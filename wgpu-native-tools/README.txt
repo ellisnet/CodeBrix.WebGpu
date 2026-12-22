@@ -51,9 +51,8 @@ KNOWN LIMITS OF wgpu 29.0.3 (documented in codebrix.rs; FIXLIST 2026-10-11)
     Undefined (wgpu's first use transitions from UNDEFINED).
   * wgpuCodebrixCommandEncoderTransitionTexture validates the texture's usage
     against the target state itself; wgpu-core checks the rest at Finish.
-  * The Metal and D3D12 paths compile only on their own platforms: they are
-    written against wgpu-hal 29.0.3's sources but are UNCOMPILED until Jeremy's
-    first macOS / Windows run (the smoke test exercises each of them).
+  * The Metal and D3D12 paths compile only on their own platforms, against
+    wgpu-hal 29.0.3's sources: a Linux build does not check them.
 
 HOW codebrix-wgpu LINKS wgpu-native (and why there are two build patches)
 --------------------------------------------------------------------------------
@@ -70,7 +69,7 @@ The approach of the plan WON for the exports and needed one addition:
 Both patches - and the behaviour fixes 0003 onward (patches/README.txt) - are
 applied to a SCRATCH copy (wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ side by
 side) by every script; the vendored trees are never built in place.
-  * wgpu-hal/ (for patches/0010 and 0012) and naga/ (for patches/0014):
+  * wgpu-hal/ (for patches/0010, 0012 and 0015) and naga/ (for patches/0014 and 0015):
     the unmodified crates.io archives of the versions Cargo.lock pins.
     codebrix-wgpu/Cargo.toml's [patch.crates-io] makes cargo use the patched
     scratch copies instead of the published crates - same versions, so every
@@ -117,9 +116,9 @@ WHAT BUILDS WHERE
   android-arm64  android/build.sh arm64          Linux/macOS + NDK 30          built here
   android-x64    android/build.sh x64            Linux/macOS + NDK 30          built here
   win-x64        windows/build-win-x64.ps1       x64 Windows + VS C++ + Rust   built (Jeremy's x64 box,
-                                                                               2026-10-27 UTC, v4, reproducible)
-  win-arm64      windows/build-win-arm64.ps1     ARM64 Windows, or x64 cross   cross-built there 2026-10-27 UTC
-                                                 (smoke test then UNRUN)       (v4, reproducible); smoke UNRUN
+                                                                               2026-12-22 UTC, v4, reproducible)
+  win-arm64      windows/build-win-arm64.ps1     ARM64 Windows, or x64 cross   cross-built there 2026-12-22 UTC
+                                                                               (v4, reproducible)
   osx-arm64      macos/build-osx-arm64.sh        Apple Silicon Mac             built (Jeremy's Apple Silicon Mac,
                                                                                2026-10-27 UTC, v4, reproducible)
   osx-x64        macos/build-osx-x64.sh          Intel Mac, or Apple Silicon   built there (cross, verified
@@ -137,9 +136,8 @@ header macro), the gate's licence check corrected (the committed licence file
 legitimately contains CRLF crate texts), and a 50 MB adopt limit for the PDB
 twins (a full-debug wgpu PDB is 67 MB per RID, so the Windows PDBs are NOT
 committed - they stay in output/<rid>/ on the build machine). win-arm64 was
-cross-built with -AdoptCrossBuild, so its smoke test is still UNRUN - finish it
-on an ARM64 Windows device (Surface Pro X) as build-win-arm64.ps1's header
-describes. The second Windows round (2026-10-17, contract v2 + patches
+cross-built with -AdoptCrossBuild; build-win-arm64.ps1's header describes how to
+run its smoke test on an ARM64 Windows device (Surface Pro X). The second Windows round (2026-10-17, contract v2 + patches
 0003-0009, the same machine, the recommended run below) was the first with
 -CheckReproducible, and it failed: the cargo target folder's path was embedded
 in the DLL (one string, glutin_wgl_sys's OUT_DIR-generated bindings file named
@@ -178,11 +176,13 @@ on Metal, adopted. The third Windows round (2026-10-27 UTC, the same evening:
 contract v4 + patches 0010-0013 + the vendored wgpu-hal/) needed no script
 change either: both RIDs built with 0 warnings and were byte-identical twice,
 win-x64 passed the 99-check smoke test on Vulkan (the first measurement of
-that count) and the whole solution's managed tests, and both were adopted
-(win-arm64 smoke UNRUN, as ruled). All nine RIDs are built. The five Linux /
-Android RIDs were rebuilt on 2026-12-22 with patches 0001-0014; the Windows and
-macOS RIDs carry 0001-0013 until their next round, which is also the first run of
-their scripts with every crate from vendor/ (BUILD-PROVENANCE.txt, CURRENCY).
+that count) and the whole solution's managed tests, and both were adopted.
+All nine RIDs are built. The five Linux / Android RIDs were rebuilt on 2026-12-22
+with patches 0001-0014, and the two Windows RIDs the same day with patches
+0001-0015 (the fourth Windows round had 0001-0014 and was the first with every
+crate from vendor/; the fifth, hours later, added 0015; no script change, 0
+warnings, byte-identical twice, 99 smoke-test checks on Vulkan for win-x64). Each
+block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 
 PREREQUISITES PER MACHINE
@@ -252,11 +252,9 @@ scripts may run at the same time in two prompts - separate scratch folders):
     "on request", and the request is standing.
   * win-arm64: the cross route from the x64 machine with -AdoptCrossBuild. The
     static gate (machine type both ways, exact exports, dependents, licence,
-    reproducibility) must pass; the DLL is then adopted with its smoke test
-    UNRUN (BUILD-INFO.txt: INCOMPLETE). That is the plan for every Windows
-    round until an ARM64 Windows device (Jeremy's Surface Pro X) is at hand;
-    finishing the gate there is described in build-win-arm64.ps1's header, and
-    its result goes into the win-arm64 block of BUILD-PROVENANCE.txt.
+    reproducibility) must pass; the DLL is then adopted (BUILD-INFO.txt:
+    INCOMPLETE). Running the smoke test on an ARM64 Windows device (Jeremy's
+    Surface Pro X) is described in build-win-arm64.ps1's header.
   * The managed proof: once win-x64 is adopted, `dotnet test --solution
     CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true` from the repository
     root - Debug, the default configuration, as both Windows rounds ran it -
@@ -411,8 +409,8 @@ BUMPING WGPU (the exact recipe)
 FILES
 --------------------------------------------------------------------------------
   wgpu-native/            unmodified wgpu-native v29.0.1.1 + webgpu-headers (UPSTREAM.txt)
-  wgpu-hal/               unmodified wgpu-hal 29.0.3 crate, vendored for patches/0010 + 0012 (UPSTREAM.txt)
-  naga/                   unmodified naga 29.0.3 crate, vendored for patches/0014 (UPSTREAM.txt)
+  wgpu-hal/               unmodified wgpu-hal 29.0.3 crate, vendored for patches/0010 + 0012 + 0015 (UPSTREAM.txt)
+  naga/                   unmodified naga 29.0.3 crate, vendored for patches/0014 + 0015 (UPSTREAM.txt)
   vendor/                 every other crate of codebrix-wgpu/Cargo.lock, unmodified (UPSTREAM.txt)
   upstream-downloads/     the archives of the first three + SHA256SUMS
   codebrix-wgpu/          OUR crate: Cargo.toml, Cargo.lock, .cargo/config.toml (crates come

@@ -389,6 +389,10 @@ IEEE floating point for WGSL on Metal (macOS; opt-in, OFF by default):
         // before); 0 restores the default. Call once, before creating
         // pipelines. Success on macOS; Error elsewhere (no effect). The Metal
         // compiler may still fuse a*b+c into an FMA either way.
+    On Vulkan there is nothing to switch on: the SPIR-V the engine writes has
+    the IEEE comparisons (x != x is true for a NaN), and on Intel's Windows
+    driver, which otherwise ignores NaNs, it asks for them to be kept. WGSL
+    itself promises nothing about NaNs.
 
 Pipeline caches (skip the driver's shader compilation on later runs; Vulkan
 adapters only - the only ones that offer NativeFeature.PipelineCache):

@@ -1,0 +1,121 @@
+CodeBrix patch 0015 - NaNs exist on Intel's Windows Vulkan driver too
+(naga/src/back/spv/writer.rs, wgpu-hal/src/vulkan/adapter.rs)
+
+WHAT: on a device of Intel's proprietary Windows driver (VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS) every shader the
+engine writes as SPIR-V declares the SignedZeroInfNanPreserve execution mode for 32-bit floats, and for 16-bit
+floats when it uses them. wgpu-hal reads VkPhysicalDeviceFloatControlsProperties (core since Vulkan 1.2) and names
+the capability among naga's available ones only when the driver is that one AND supports the mode for the widths the
+device can use; naga writes the mode only when the capability is named. SPIR-V that an application passes through
+unchanged is not touched.
+WHY: that driver compiles shaders as if NaNs did not exist. Measured on an Intel UHD Graphics 770, driver
+32.0.101.7095 (2026-12-22): for a NaN `x != x` is false and `x == x`, `x < 1` are true, and `x / x` is 1 for x = 0,
+whatever comparison instruction is used, so patches/0014 alone changes nothing there. With the mode every
+comparison is the IEEE one. CodeBrix.Graphics3D.Cycles met the same driver behaviour on its own (finding W2 in its
+docs/TESTING-WINDOWS-X64.md). WGSL lets an implementation assume that NaNs do not occur, so upstream is allowed not
+to ask for the mode.
+WHY ONLY THERE: every other driver gets byte-identical SPIR-V to before the patch (compared for 69 shaders in 4
+SPIR-V versions), so nothing changes in how it compiles or performs. A driver found to need the mode is added in
+driver_needs_nan_preserve.
+COST: none measured on that GPU (four compute kernels - arithmetic, math functions, min / max / compare, divide /
+normalize: within 0.2 % with and without the mode).
+UPSTREAM: no fix; wgpu 29.0.3 never uses float controls. CodeBrix's own change. Re-check on every bump.
+
+--- a/naga/src/back/spv/writer.rs
++++ b/naga/src/back/spv/writer.rs
+@@ -1853,6 +1853,30 @@
+         };
+         //self.check(exec_model.required_capabilities())?;
+ 
++        // CodeBrix (patches/0015): the caller asks for IEEE NaNs, infinities and signed zeros by
++        // naming this capability among the available ones. With `None` (all capabilities) nothing
++        // is written, because only the device can say whether it supports the mode.
++        if self
++            .capabilities_available
++            .as_ref()
++            .is_some_and(|caps| caps.contains(&spirv::Capability::SignedZeroInfNanPreserve))
++        {
++            self.capabilities_used
++                .insert(spirv::Capability::SignedZeroInfNanPreserve);
++            if self.lang_version() < (1, 4) {
++                self.use_extension("SPV_KHR_float_controls");
++            }
++            let uses_f16 = self.capabilities_used.contains(&spirv::Capability::Float16);
++            for &width in if uses_f16 { &[32, 16][..] } else { &[32] } {
++                Instruction::execution_mode(
++                    function_id,
++                    spirv::ExecutionMode::SignedZeroInfNanPreserve,
++                    &[width],
++                )
++                .to_words(&mut self.logical_layout.execution_modes);
++            }
++        }
++
+         Ok(Instruction::entry_point(
+             exec_model,
+             function_id,
+--- a/wgpu-hal/src/vulkan/adapter.rs
++++ b/wgpu-hal/src/vulkan/adapter.rs
+@@ -1108,6 +1108,10 @@
+     /// `VK_KHR_driver_properties` extension, promoted to Vulkan 1.2.
+     driver: Option<vk::PhysicalDeviceDriverPropertiesKHR<'static>>,
+ 
++    /// CodeBrix (patches/0015): additional `vk::PhysicalDevice` properties from the
++    /// `VK_KHR_shader_float_controls` extension, promoted to Vulkan 1.2 (queried only there).
++    float_controls: Option<vk::PhysicalDeviceFloatControlsProperties<'static>>,
++
+     /// Additional `vk::PhysicalDevice` properties from Vulkan 1.1.
+     subgroup: Option<vk::PhysicalDeviceSubgroupProperties<'static>>,
+ 
+@@ -1806,6 +1810,13 @@
+                     properties2 = properties2.push_next(next);
+                 }
+ 
++                if capabilities.device_api_version >= vk::API_VERSION_1_2 {
++                    let next = capabilities
++                        .float_controls
++                        .insert(vk::PhysicalDeviceFloatControlsProperties::default());
++                    properties2 = properties2.push_next(next);
++                }
++
+                 if capabilities.device_api_version >= vk::API_VERSION_1_1 {
+                     let next = capabilities
+                         .subgroup
+@@ -2596,6 +2607,15 @@
+                 capabilities.push(spv::Capability::DrawParameters);
+             }
+ 
++            // CodeBrix (patches/0015)
++            if driver_needs_nan_preserve(
++                self.phd_capabilities.driver,
++                self.phd_capabilities.float_controls,
++                features.contains(wgt::Features::SHADER_F16),
++            ) {
++                capabilities.push(spv::Capability::SignedZeroInfNanPreserve);
++            }
++
+             let mut flags = spv::WriterFlags::empty();
+             flags.set(
+                 spv::WriterFlags::DEBUG,
+@@ -3240,6 +3260,22 @@
+     is_outdated
+ }
+ 
++/// CodeBrix (patches/0015): Intel's Windows driver compiles shaders as if no NaN existed
++/// (`x != x` is false and `x == x` true for a NaN, `x / x` is 1), unless the shader declares the
++/// `SignedZeroInfNanPreserve` execution mode. True for that driver when it supports the mode for
++/// the float widths the device can use; every other driver gets the SPIR-V it always got.
++fn driver_needs_nan_preserve(
++    driver: Option<vk::PhysicalDeviceDriverPropertiesKHR>,
++    float_controls: Option<vk::PhysicalDeviceFloatControlsProperties>,
++    shader_f16: bool,
++) -> bool {
++    driver.is_some_and(|driver| driver.driver_id == vk::DriverId::INTEL_PROPRIETARY_WINDOWS)
++        && float_controls.is_some_and(|controls| {
++            controls.shader_signed_zero_inf_nan_preserve_float32 == vk::TRUE
++                && (!shader_f16 || controls.shader_signed_zero_inf_nan_preserve_float16 == vk::TRUE)
++        })
++}
++
+ /// Convert Vulkan component type to wgt::CooperativeScalarType.
+ fn map_vk_component_type(ty: vk::ComponentTypeKHR) -> Option<wgt::CooperativeScalarType> {
+     match ty {

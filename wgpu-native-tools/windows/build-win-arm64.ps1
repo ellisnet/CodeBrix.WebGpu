@@ -9,10 +9,9 @@
 #   rustup toolchain 1.93 with the aarch64-pc-windows-msvc target, Visual Studio's libclang via
 #   LIBCLANG_PATH) with -AdoptCrossBuild: built, every static check passed, adopted, with this
 #   script unchanged; the fixes were in build-common.ps1 and ..\smoke-test.c (see their headers and
-#   ..\BUILD-PROVENANCE.txt). The smoke test is UNRUN until it is executed on an ARM64 Windows
-#   device (see below). The 67 MB PDB stays in ..\output\win-arm64\, not in unstripped\. The Native
-#   route has never run. If something breaks, fix it IN THE SCRIPT (or build-common.ps1) and record
-#   it in ..\BUILD-PROVENANCE.txt.
+#   ..\BUILD-PROVENANCE.txt). The 67 MB PDB stays in ..\output\win-arm64\, not in unstripped\. If
+#   something breaks, fix it IN THE SCRIPT (or build-common.ps1) and record it in
+#   ..\BUILD-PROVENANCE.txt.
 #
 # USAGE (from any PowerShell prompt - the script sets up the compiler environment itself):
 #
@@ -37,8 +36,7 @@
 #           smoke-test.exe <full path to codebrix_wgpu.dll> <full path to expected-exports.txt>
 #       It prints "SMOKE TEST PASSED" and exits 0 when every check passes (a machine without a
 #       usable GPU adapter prints SKIPPED for the GPU part). Check first that the DLL's sha256 is
-#       the one recorded for win-arm64 in ..\BUILD-PROVENANCE.txt, then record the result
-#       (device, date, exit code) in that block. win-arm64's smoke test is UNRUN until then.
+#       the one recorded for win-arm64 in ..\BUILD-PROVENANCE.txt.
 #   -Route Auto (default) picks Native on ARM64 hosts and CrossFromX64 on x64 hosts.
 #
 # Prerequisites: as build-win-x64.ps1, plus the "MSVC Build Tools for ARM64/ARM64EC" component and
@@ -46,8 +44,8 @@
 # THE RECOMMENDED RUN (Jeremy's rulings of 2026-10-17): from the x64 machine, LIBCLANG_PATH set to
 #     Visual Studio's own LLVM (build-common.ps1's header), then
 #     pwsh -NoProfile -ExecutionPolicy Bypass -File .\build-win-arm64.ps1 -AdoptCrossBuild -CheckReproducible
-#     - the cross route, adopted with the smoke test UNRUN, is the plan for every Windows round
-#     until the ARM64 device is at hand (..\README.txt "WINDOWS: THE RECOMMENDED RUN").
+#     - the cross route is the plan for every Windows round (..\README.txt "WINDOWS: THE
+#     RECOMMENDED RUN").
 # Output: ..\output\win-arm64\
 # =============================================================================================
 

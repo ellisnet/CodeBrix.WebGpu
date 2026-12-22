@@ -213,8 +213,8 @@ REPOSITORY LAYOUT
   wgpu-native-tools/         everything native - see wgpu-native-tools/README.txt
       wgpu-native/           vendored, unmodified wgpu-native release
       wgpu-native/ffi/webgpu-headers/  vendored, unmodified webgpu-headers
-      wgpu-hal/              vendored, unmodified wgpu-hal crate (patches/0010, 0012)
-      naga/                  vendored, unmodified naga crate (patches/0014)
+      wgpu-hal/              vendored, unmodified wgpu-hal crate (patches/0010, 0012, 0015)
+      naga/                  vendored, unmodified naga crate (patches/0014, 0015)
       vendor/                every other Rust crate the build compiles, unmodified
       specs/wgpu.yml         hand-maintained transcription of wgpu.h (below)
       specs/codebrix.yml     the CodeBrix extras contract
@@ -743,9 +743,8 @@ commands and the per-RID gate in wgpu-native-tools/README.txt.) The Windows
 round has a recommended run, settled by Jeremy on 2026-10-17 and written up in
 wgpu-native-tools/README.txt, "WINDOWS: THE RECOMMENDED RUN": Visual Studio's
 own libclang through LIBCLANG_PATH, -CheckReproducible on both RIDs, win-arm64
-cross-built from the x64 machine with -AdoptCrossBuild (smoke test unrun until
-the ARM64 device is at hand), then the managed proof (dotnet test --solution in
-local-native mode, Debug). Publish only when all nine are
+cross-built from the x64 machine with -AdoptCrossBuild, then the managed proof
+(dotnet test --solution in local-native mode, Debug). Publish only when all nine are
 committed under src/CodeBrix.WebGpu.Native/runtimes/.
 
 wgpuGetVersion reads WGPU_NATIVE_VERSION at COMPILE time; every build must set
@@ -758,7 +757,7 @@ anywhere. So every Rust crate is vendored: wgpu-native-tools/vendor/ holds every
 crates.io crate codebrix-wgpu/Cargo.lock names, unmodified, and
 codebrix-wgpu/.cargo/config.toml makes cargo read them there and turns its
 network off. wgpu-native, webgpu-headers and the crates that patches change
-(wgpu-hal: 0010 and 0012; naga: 0014) are vendored beside it. What a build machine still brings is
+(wgpu-hal: 0010, 0012 and 0015; naga: 0014 and 0015) are vendored beside it. What a build machine still brings is
 its TOOLS: the Rust toolchain (with its standard library), the C toolchains, the
 NDK, the container images. wgpu-native-tools/revendor.sh makes vendor/ from
 Cargo.lock and `revendor.sh --check` proves it is exactly the lock. `cargo

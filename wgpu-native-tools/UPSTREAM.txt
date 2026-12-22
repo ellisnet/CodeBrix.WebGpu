@@ -28,7 +28,7 @@ wgpu-native/ is an unmodified copy of two official upstream archives:
   naga/                           naga 29.0.3 (gfx-rs) - the crates.io crate archive,
                                   unpacked unmodified (without its two git files), in a
                                   folder of its own because
-                                  patches/0014 changes it (as wgpu-hal/).
+                                  patches/0014 and 0015 change it (as wgpu-hal/).
 
   vendor/                         every other crate the build compiles: the crates.io
                                   packages of codebrix-wgpu/Cargo.lock, one
@@ -161,10 +161,12 @@ applied to a scratch copy by every script (see patches/README.txt):
        (CodeBrix; 2026-10-27)
   0013 wgpuQueueGetNativeMetalCommandQueue returns the queue instead of NULL, so
        Skia's Metal GRContext can share the WebGPU device (CodeBrix; 2026-10-27)
-  0014 WGSL `!=` on floats is true for a NaN in the SPIR-V naga writes - the one patch
-       of naga/ (CodeBrix; 2026-12-22)
+  0014 WGSL `!=` on floats is true for a NaN in the SPIR-V naga writes - the first
+       patch of naga/ (CodeBrix; 2026-12-22)
+  0015 shaders on Intel's Windows Vulkan driver declare SignedZeroInfNanPreserve, so
+       that NaNs exist there - naga/ and wgpu-hal/ (CodeBrix; 2026-12-22)
 The same holds for wgpu-hal/ and naga/: nothing in them is ever edited; patches/0010,
-0012 and 0014 are applied to the scratch copy.
+0012, 0014 and 0015 are applied to the scratch copy.
 
 COMMITTING wgpu-native/: wgpu-native/.gitignore and
 wgpu-native/ffi/webgpu-headers/.gitignore are part of the archives; a nested

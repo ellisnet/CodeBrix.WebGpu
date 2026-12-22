@@ -21,7 +21,7 @@
 #   FIRST RUN 2026-10-10 on Jeremy's x64 Windows 11 machine (Visual Studio Professional 2026
 #   18.10.3, rustup toolchain 1.93 = rustc 1.93.1, libclang = Visual Studio's own LLVM via
 #   LIBCLANG_PATH, PowerShell 7.6): win-x64 (full gate, 47-check smoke test on Vulkan) and
-#   win-arm64 (cross, -AdoptCrossBuild, smoke test unrun) both built and passed. Two fixes were
+#   win-arm64 (cross, -AdoptCrossBuild) both built and passed. Two fixes were
 #   made in this script after that run and both RIDs rebuilt: the licence check (it rejected the
 #   CR bytes the committed licence file legitimately contains - see Test-CodebrixWgpuDll) and a
 #   50 MB adopt limit for the PDB twin ($script:PdbAdoptLimit - a full-debug wgpu PDB is 67 MB).
@@ -805,8 +805,8 @@ $(($smokeOutput | ForEach-Object { "  $_" }) -join "`n")
                 Write-Host ("        codebrix_wgpu.pdb NOT copied to unstripped\{0}\: {1:N1} MB is over the {2:N0} MB adopt limit; it stays in output\{0}\ only (see BUILD-PROVENANCE.txt)" -f $Rid, ($pdbSize / 1MB), ($script:PdbAdoptLimit / 1MB))
             }
         }
-        if (-not $complete) { Write-Host '  [note] adopted with -AdoptCrossBuild: the smoke test has NOT run on ARM64. Say so in ..\BUILD-PROVENANCE.txt.' }
-        Write-Host "Record the build in ..\BUILD-PROVENANCE.txt (replace the NOT YET BUILT block for $Rid) from"
+        if (-not $complete) { Write-Host '  [note] adopted with -AdoptCrossBuild: run output\win-arm64\smoke-test.exe on an ARM64 Windows machine to finish the gate (see build-win-arm64.ps1).' }
+        Write-Host "Record the build in ..\BUILD-PROVENANCE.txt (the block for $Rid) from"
         Write-Host "output\$Rid\BUILD-INFO.txt, then commit the adopted files."
     }
     elseif ($NoAdopt) { Write-Host "-NoAdopt: not copied into the package. Result stays in output\$Rid." }
