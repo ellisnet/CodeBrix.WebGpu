@@ -25,8 +25,8 @@
 #   versions) and records the versions in /usr/local/share/codebrix-wgpu-build/toolchain.txt,
 #   which every BUILD-INFO.txt copies.
 #
-#   The library build itself runs in this image with --network none (linux/build.sh), reading the
-#   crates `cargo fetch` put in the cargo cache volume.
+#   The library build itself runs in this image with --network none (linux/build.sh); every crate
+#   comes from the repository's vendor/ folder.
 #
 #   build.sh builds this image the first time it is needed and reuses it after that.
 #   To rebuild deliberately:   FORCE_IMAGE_REBUILD=1 ./build.sh x64

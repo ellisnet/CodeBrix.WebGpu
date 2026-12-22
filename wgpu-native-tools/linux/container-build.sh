@@ -7,15 +7,14 @@
 # Do not run this on your workstation. build.sh runs it as
 #
 #     podman run --network none --pull=never \
-#         -v build-scratch/linux/stage:/work:ro          (wgpu-native/ patched + codebrix-wgpu/)
+#         -v build-scratch/linux/stage:/work:ro          (wgpu-native/ patched, codebrix-wgpu/, wgpu-hal/, naga/, vendor/)
 #         -v <empty dir>:/work/target                    (cargo's target folder)
-#         -v codebrix-wgpu-cargo-cache:/usr/local/cargo/registry   (filled by `cargo fetch`)
 #         -v output/<rid>/build:/out
 #         codebrix-wgpu-build-x86_64 bash /tools/linux/container-build.sh
 #
-# The crates.io crates come from the cargo cache volume, which the RustTools.Docker step of
-# build.sh filled with `cargo fetch` (the ONE network step of a Linux build); cargo runs
-# --offline --locked here, and step 0 proves there is no network interface. The source paths
+# Every crate comes from the repository's vendor/ folder (codebrix-wgpu/.cargo/config.toml); cargo runs
+# --offline --locked, step 0 proves there is no network interface and that cargo has no downloaded
+# crate to fall back on. The source paths
 # are the same as in the RustTools.Docker build (/work), so the two builds can be compared byte
 # for byte (build.sh does).
 #
@@ -42,6 +41,12 @@ else
     echo "  [FAIL] this container HAS a network interface ($IFACES) - build.sh must pass --network none" >&2
     exit 1
 fi
+
+if [ -n "$(ls -A "${CARGO_HOME:-/usr/local/cargo}/registry" 2>/dev/null)" ]; then
+    echo "  [FAIL] cargo's registry folder is not empty in this container - every crate must come from vendor/" >&2
+    exit 1
+fi
+echo "  [ok] cargo has no downloaded crate - every crate comes from vendor/"
 
 echo "--- toolchain ---"
 cat /usr/local/share/codebrix-wgpu-build/toolchain.txt | sed 's/^/  /'
@@ -74,7 +79,7 @@ cp "$BUILT" /out/libcodebrix_wgpu.so
 ELAPSED=$(( SECONDS - START_SECONDS ))
 {
     echo "Compiled         : $STARTED_AT (${ELAPSED}s)"
-    echo "Network          : DISABLED (interfaces: ${IFACES:-none}); crates from the cargo cache volume, --offline --locked"
+    echo "Network          : DISABLED (interfaces: ${IFACES:-none}); crates from vendor/ only, --offline --locked"
     echo "cargo            : cargo ${CARGO_ARGS[*]}"
     echo "Rust flags       : $(printf '%s' "${CARGO_ENCODED_RUSTFLAGS:-}" | tr '\037' ' ')"
     echo "WGPU_NATIVE_VERSION : $WGPU_NATIVE_VERSION"

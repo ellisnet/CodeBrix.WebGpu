@@ -2,11 +2,12 @@ wgpu-native-tools/patches/
 ================================================================================
 Numbered patches, applied by EVERY build script (and refresh-upstream.sh, which
 fails loudly when one stops applying) to a SCRATCH COPY of wgpu-native/ and
-wgpu-hal/ - never to the vendored trees, which stay byte-identical to their
+wgpu-hal/ and naga/ - never to the vendored trees, which stay byte-identical to their
 archives. Unified diffs relative to wgpu-native-tools/ with a/ b/ prefixes:
 `patch -p1` (bash), `git apply -p1` (Windows), in name order. 0001 and 0002 make
 the build possible; 0003-0009, 0011 and 0013 fix behaviour inside wgpu-native's own
-source and 0010 and 0012 inside wgpu-hal's (the reason wgpu-hal/ is vendored), one concern each, and
+source, 0010 and 0012 inside wgpu-hal's and 0014 inside naga's (the reason those two crates have
+folders of their own, beside vendor/), one concern each, and
 carry their upstream provenance in the text above the diff (both tools ignore
 it). Every behaviour patch is fenced by a test in tests/CodeBrix.WebGpu.Native.Tests
 that fails on the unpatched engine.
@@ -93,8 +94,8 @@ that fails on the unpatched engine.
     wgpuDevicePoll did). No upstream fix.
 
 0010-wgpu-hal-metal-precise-math.patch
-    wgpu-hal/src/metal/mod.rs + device.rs - the one patch outside wgpu-native,
-    which is why wgpu-hal/ is vendored (UPSTREAM.txt; codebrix-wgpu/Cargo.toml
+    wgpu-hal/src/metal/mod.rs + device.rs - outside wgpu-native, which is why
+    wgpu-hal/ has a folder of its own (UPSTREAM.txt; codebrix-wgpu/Cargo.toml
     [patch.crates-io]). Adds a process-wide switch,
     wgpu_hal::metal::CODEBRIX_PRECISE_MATH (off by default), that
     Device::load_shader reads when it compiles naga's MSL: on, the
@@ -158,5 +159,15 @@ that fails on the unpatched engine.
     "MTLCommandQueue belongs to the device's MTLDevice" check. The proc-table note
     "UNSUPPORTED: always returns NULL" was removed with it (GetProcStatus:
     Implemented on Metal builds, NotAvailableOnBackend elsewhere).
+
+0014-naga-spirv-float-not-equal.patch
+    naga/src/back/spv/block.rs: WGSL's `!=` on floats becomes OpFUnordNotEqual
+    instead of OpFOrdNotEqual, so that it is true when an operand is a NaN, as IEEE
+    754 defines it and as naga's MSL, HLSL and GLSL output has it. Without it `x != x`,
+    the usual NaN test, is false for a NaN on every Vulkan device. For numbers nothing
+    changes. WGSL allows both (it lets an implementation assume there are no NaNs);
+    kernels ported from C (CodeBrix.Graphics3D.Cycles) depend on it. Fenced by
+    NanComparisonTests (Vulkan). No upstream fix: the same line is in gfx-rs/wgpu
+    trunk on 2026-12-22.
 
 Record a new patch in UPSTREAM.txt and BUILD-PROVENANCE.txt.

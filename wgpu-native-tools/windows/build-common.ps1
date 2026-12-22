@@ -45,9 +45,9 @@
 #
 # Everything it builds is in this repository: ..\wgpu-native (the unmodified wgpu-native release
 # tree, webgpu-headers included), ..\codebrix-wgpu (our crate), ..\patches (applied to a scratch
-# copy) and ..\linux\pins.env (the pins shared by every platform). cargo downloads the crates.io
-# crates ..\codebrix-wgpu\Cargo.lock pins (exact versions + checksums; --locked) into
-# %USERPROFILE%\.cargo the first time - crates.io is the one network source a build may use.
+# copy) and ..\linux\pins.env (the pins shared by every platform). Every crate comes from
+# ..\vendor (codebrix-wgpu\.cargo\config.toml, which also turns cargo's network off): nothing is
+# downloaded, not even the first time.
 #
 # PREREQUISITES (checked, named, never installed):
 #   * Visual Studio 2022 or newer (2026 is what Jeremy runs) or the Build Tools, with the
@@ -284,7 +284,7 @@ LIBCLANG_PATH to the folder holding libclang.dll.
 }
 
 # ---------------------------------------------------------------------------------------------
-# Source: wgpu-native\, codebrix-wgpu\ and wgpu-hal\ copied side by side to scratch and built there,
+# Source: wgpu-native\, codebrix-wgpu\, wgpu-hal\, naga\ and vendor\ copied side by side to scratch and built there,
 # so the vendored trees stay unmodified. patches\*.patch apply to the copy, in name order.
 # ---------------------------------------------------------------------------------------------
 function Copy-SourceToScratch {
@@ -298,7 +298,9 @@ function Copy-SourceToScratch {
     Copy-Item -LiteralPath (Join-Path $ToolsDir $Pins['WGPU_NATIVE_DIR']) -Destination (Join-Path $ScratchDir 'wgpu-native') -Recurse
     Copy-Item -LiteralPath (Join-Path $ToolsDir 'codebrix-wgpu')          -Destination (Join-Path $ScratchDir 'codebrix-wgpu') -Recurse
     Copy-Item -LiteralPath (Join-Path $ToolsDir 'wgpu-hal')               -Destination (Join-Path $ScratchDir 'wgpu-hal') -Recurse
-    Write-Host "  copied wgpu-native\ codebrix-wgpu\ wgpu-hal\ -> $ScratchDir"
+    Copy-Item -LiteralPath (Join-Path $ToolsDir 'naga')                   -Destination (Join-Path $ScratchDir 'naga') -Recurse
+    Copy-Item -LiteralPath (Join-Path $ToolsDir 'vendor')                 -Destination (Join-Path $ScratchDir 'vendor') -Recurse
+    Write-Host "  copied wgpu-native\ codebrix-wgpu\ wgpu-hal\ naga\ vendor\ -> $ScratchDir"
 
     $applied = @()
     $git = Get-Command git -ErrorAction SilentlyContinue
@@ -338,7 +340,10 @@ function Invoke-CargoBuild {
     # --target given, cargo applies it to the target's crates only, never to build scripts.
     $flags = @('-C', 'target-feature=+crt-static', '-C', 'link-arg=/Brepro',
                "--remap-path-prefix=$ScratchDir=wgpu-native-tools", "--remap-path-prefix=$cargoHome=cargo-home",
-               "--remap-path-prefix=$TargetDir=cargo-target")
+               "--remap-path-prefix=$TargetDir=cargo-target",
+               # vendor\ -> where cargo would have unpacked the same crates (linux\pins.env, CARGO_REGISTRY_SRC); the last match wins.
+               "--remap-path-prefix=$ScratchDir\vendor=cargo-home\registry\src\$($Pins['CARGO_REGISTRY_SRC'])",
+               "--remap-path-prefix=$ScratchDir\codebrix-wgpu\..\vendor=cargo-home\registry\src\$($Pins['CARGO_REGISTRY_SRC'])")
     $env:CARGO_ENCODED_RUSTFLAGS = ($flags -join [string][char]0x1F)
     $rustflags = $flags -join ' '
     $envName = 'CARGO_ENCODED_RUSTFLAGS'
@@ -582,13 +587,14 @@ function Invoke-WindowsWgpuBuild {
     Write-Host "  started  : $startedAt"
     Write-Host "  host     : $env:PROCESSOR_ARCHITECTURE, $osCaption $osVersion"
     Write-Host "  route    : $Route"
-    Write-Host "  source   : $toolsDir\{wgpu-native,codebrix-wgpu}  (vendored; crates.io crates per Cargo.lock)"
+    Write-Host "  source   : $toolsDir\{wgpu-native,codebrix-wgpu}  (vendored; every crate from $toolsDir\vendor)"
     Write-Host ''
 
     # --- 1. prerequisites, all of them, before anything is compiled ------------------------------
     Write-Host '--- prerequisites ---'
     foreach ($required in @((Join-Path $toolsDir "$($pins['WGPU_NATIVE_DIR'])\src\lib.rs"), (Join-Path $toolsDir "$($pins['WGPU_NATIVE_DIR'])\ffi\webgpu-headers\webgpu.h"),
                             (Join-Path $toolsDir 'codebrix-wgpu\Cargo.toml'), (Join-Path $toolsDir 'codebrix-wgpu\Cargo.lock'),
+                            (Join-Path $toolsDir 'codebrix-wgpu\.cargo\config.toml'), (Join-Path $toolsDir "vendor\wgpu-core-$($pins['WGPU_CORE_VERSION'])\.cargo-checksum.json"),
                             (Join-Path $toolsDir 'codebrix-wgpu\src\codebrix.rs'), (Join-Path $toolsDir 'codebrix-wgpu\bridge\bridge.rs'),
                             (Join-Path $toolsDir 'smoke-test.c'), (Join-Path $toolsDir $pins['EXPECTED_EXPORTS_FILE']),
                             (Join-Path $toolsDir "licenses\$($pins['LICENSE_NAME'])"))) {

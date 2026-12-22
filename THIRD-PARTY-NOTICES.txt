@@ -13,7 +13,8 @@ are covered below.
      libcodebrix_wgpu.so / libcodebrix_wgpu.dylib / codebrix_wgpu.dll. Each is
      built from the codebrix-wgpu Rust crate in wgpu-native-tools/codebrix-wgpu/
      (written for this repository, MIT), which links wgpu-native, which in turn
-     compiles in the wgpu engine crates and their dependencies from crates.io.
+     compiles in the wgpu engine crates and their dependencies (published on
+     crates.io; their source is in wgpu-native-tools/vendor/).
      Beside every binary is LICENSE-WgpuNative.txt - composed from
      wgpu-native-tools/licenses/ by wgpu-native-tools/licenses/
      compose-license-wgpunative.sh - with the full licence text of wgpu-native,
@@ -32,6 +33,16 @@ are covered below.
      LICENSE.MIT is in LICENSE-WgpuNative.txt, as for every crate compiled in),
      vendored because patches/0010 changes it; its .crate archive is in
      upstream-downloads/ as well.
+     wgpu-native-tools/naga/ is an unmodified copy of the naga 29.0.3 crate
+     (gfx-rs/wgpu, crates.io; "MIT OR Apache-2.0", used under MIT), vendored in
+     the same way because patches/0014 changes it.
+     wgpu-native-tools/vendor/ holds unmodified copies of every other Rust crate
+     named in wgpu-native-tools/codebrix-wgpu/Cargo.lock, one folder per crate
+     and version. Each folder carries its crate's own licence declaration
+     (Cargo.toml) and the licence files its authors publish. The crates that end
+     up in a shipped binary are covered by item 1; the others are used only while
+     building, or belong to platforms no package is built for
+     (wgpu-native-tools/licenses/crates/not-linked.txt).
      Build-time patches live in wgpu-native-tools/patches/ and are applied to a
      scratch copy only; the vendored trees are never edited.
 

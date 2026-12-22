@@ -68,32 +68,41 @@ The approach of the plan WON for the exports and needed one addition:
     fields are private, and only a child module can read them or build new
     handles (patches/README.txt has the details).
 Both patches - and the behaviour fixes 0003 onward (patches/README.txt) - are
-applied to a SCRATCH copy (wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ side by
+applied to a SCRATCH copy (wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ side by
 side) by every script; the vendored trees are never built in place.
-  * wgpu-hal/ (vendored for patches/0010, the one patch outside wgpu-native):
-    the unmodified crates.io archive of the wgpu-hal version Cargo.lock pins.
+  * wgpu-hal/ (for patches/0010 and 0012) and naga/ (for patches/0014):
+    the unmodified crates.io archives of the versions Cargo.lock pins.
     codebrix-wgpu/Cargo.toml's [patch.crates-io] makes cargo use the patched
-    scratch copy instead of the registry crate - same version, so every
-    dependent resolves as before; its lock entry has no source / checksum.
+    scratch copies instead of the published crates - same versions, so every
+    dependent resolves as before; their lock entries have no source / checksum.
 
-THE RULE: NOTHING BUT CRATES.IO IS FETCHED AT BUILD TIME
+THE RULE: NOTHING IS FETCHED AT BUILD TIME
 --------------------------------------------------------------------------------
   * wgpu-native/ is the unmodified release archive with webgpu-headers at the
     pinned submodule commit (UPSTREAM.txt); the archives are in
     upstream-downloads/. Never edit that tree: changes go in patches/.
-  * wgpu-hal/ is the unmodified crates.io archive (upstream-downloads/
-    wgpu-hal-<version>.crate, its sha256 equal to Cargo.lock's checksum). A
-    crate is vendored ONLY when a patch must change it (Jeremy's ruling of
-    2026-10-26, for patches/0010): the patched code then never comes from
-    outside the repository. Never edit that tree either.
-  * crates.io crates are "NuGet packages for Rust" (ruling of 2026-10-11):
-    codebrix-wgpu/Cargo.lock pins every one (version + checksum); every build
+  * wgpu-hal/ and naga/ are the unmodified crates.io archives (upstream-downloads/
+    <name>-<version>.crate, the sha256 equal to wgpu-native's Cargo.lock's checksum). A
+    crate has a folder of its own when a patch must change it (Jeremy's ruling
+    of 2026-10-26, for patches/0010). Never edit those trees either.
+  * vendor/ is every other crate of codebrix-wgpu/Cargo.lock, unmodified
+    (Jeremy's ruling of 2026-12-22: everything that ships in a package is built
+    from code in the repository; it replaces the 2026-10-11 ruling that let
+    builds fetch crates.io crates). codebrix-wgpu/.cargo/config.toml makes cargo
+    read ../vendor in place of crates.io and switches its network off, so it
+    holds on every platform and for a cargo run by hand. Never edit that tree:
+    cargo refuses a crate whose files differ from its checksums. revendor.sh
+    makes it from the lock; `revendor.sh --check` verifies it, with no network.
+  * codebrix-wgpu/Cargo.lock pins every crate (version + checksum); every build
     passes --locked; `cargo update` is never run - a lock change is a recorded
     upstream bump (refresh-upstream.sh). The lock is wgpu-native's own plus our
     package (cargo pruned 5 unused entries; no version differs).
-  * Linux: `cargo fetch` is the one network step (CodeBrix.RustTools.Docker,
-    into a cargo cache volume); the SHIPPED compile runs with --network none.
-    The derived image installs its tools (clang/lld via dnf, Rust via rustup)
+  * The paths of the vendored crates are mapped (--remap-path-prefix) to the ones
+    cargo's download cache would give them (CARGO_REGISTRY_SRC in linux/pins.env),
+    so a library built from vendor/ has the same bytes as one built from
+    downloaded crates (BUILD-PROVENANCE.txt, THE VENDORED CRATES).
+  * Linux: the SHIPPED compile runs with --network none and with an empty cargo
+    registry, which container-build.sh checks. The derived image installs its tools (clang/lld via dnf, Rust via rustup)
     once, at image build time (the 2026-08-28 ruling).
   * Tools on a build machine (podman, the NDK, rustup + the pinned toolchain,
     LLVM/libclang, Visual Studio, Xcode CLT) are prerequisites the scripts
@@ -170,9 +179,10 @@ contract v4 + patches 0010-0013 + the vendored wgpu-hal/) needed no script
 change either: both RIDs built with 0 warnings and were byte-identical twice,
 win-x64 passed the 99-check smoke test on Vulkan (the first measurement of
 that count) and the whole solution's managed tests, and both were adopted
-(win-arm64 smoke UNRUN, as ruled). All nine RIDs are built; the five Linux /
-Android RIDs do not yet carry 0012-0013 in their fix set (BUILD-PROVENANCE.txt,
-STALE ENTRIES).
+(win-arm64 smoke UNRUN, as ruled). All nine RIDs are built. The five Linux /
+Android RIDs were rebuilt on 2026-12-22 with patches 0001-0014; the Windows and
+macOS RIDs carry 0001-0013 until their next round, which is also the first run of
+their scripts with every crate from vendor/ (BUILD-PROVENANCE.txt, CURRENCY).
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 
 PREREQUISITES PER MACHINE
@@ -263,7 +273,7 @@ Then update the two Windows blocks of BUILD-PROVENANCE.txt from
 output\<rid>\BUILD-INFO.txt and the two win-* lines of output/SHA256SUMS (the
 Windows PDBs are not committed, so unstripped/SHA256SUMS has no Windows lines).
 
-Every script: copies wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ to scratch (patches applied
+Every script: copies wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ to scratch (patches applied
 there), builds the release cdylib (fat LTO; WGPU_NATIVE_VERSION from
 linux/pins.env, which wgpuGetVersion() reports), keeps an unstripped twin
 (debug info; zlib-compressed on ELF; .pdb / .dSYM elsewhere), strips, writes
@@ -280,8 +290,8 @@ update that RID's block in BUILD-PROVENANCE.txt from BUILD-INFO.txt, and
 refresh output/SHA256SUMS + unstripped/SHA256SUMS (linux/build.sh writes both).
 
 CodeBrix.RustTools (dog-fooded through driver/, see driver/README.txt):
-  * Linux: RustTools.Docker runs the image, container, source copy, `cargo
-    fetch`, the in-container licence audit and a full build (the twin); the
+  * Linux: RustTools.Docker runs the image, container, source copy, the
+    in-container licence audit and a full build (the twin); the
     shipped compile is plain `podman run --network none` because RustTools.Docker
     cannot switch a container's network off. Linux x64/arm64/riscv64 use the
     x86_64 image; arm64 and riscv64 CROSS-compile against the sysroot of their
@@ -376,7 +386,8 @@ BUMPING WGPU (the exact recipe)
        package; aborts if our dependencies would move an upstream version),
        moves the "=" pins in codebrix-wgpu/Cargo.toml and updates linux/pins.env
        (tag, sha256s, headers commit, wgpu-core version, RUST_TOOLCHAIN from the
-       new rust-toolchain.toml).
+       new rust-toolchain.toml), and makes vendor/ anew (revendor.sh). A newer
+       cargo may name its download folder differently: CARGO_REGISTRY_SRC.
        (`--into <dir>` builds the tree elsewhere and changes nothing: the
        re-verification of the current pin.)
   2. If wgpu.h changed: update specs/wgpu.yml to match it.
@@ -401,12 +412,15 @@ FILES
 --------------------------------------------------------------------------------
   wgpu-native/            unmodified wgpu-native v29.0.1.1 + webgpu-headers (UPSTREAM.txt)
   wgpu-hal/               unmodified wgpu-hal 29.0.3 crate, vendored for patches/0010 + 0012 (UPSTREAM.txt)
-  upstream-downloads/     the three archives + SHA256SUMS
-  codebrix-wgpu/          OUR crate: Cargo.toml, Cargo.lock, build.rs, src/{lib,codebrix,
+  naga/                   unmodified naga 29.0.3 crate, vendored for patches/0014 (UPSTREAM.txt)
+  vendor/                 every other crate of codebrix-wgpu/Cargo.lock, unmodified (UPSTREAM.txt)
+  upstream-downloads/     the archives of the first three + SHA256SUMS
+  codebrix-wgpu/          OUR crate: Cargo.toml, Cargo.lock, .cargo/config.toml (crates come
+                          from ../vendor), build.rs, src/{lib,codebrix,
                           layouts,vk_format,proc_status}.rs, bridge/bridge.rs,
                           include/codebrix_wgpu.h, applied-patches.txt (proc_status.rs and
                           applied-patches.txt are written by the binding generator)
-  patches/                0001 rlib, 0002 bridge module, 0003-0013 behaviour fixes (+ README.txt)
+  patches/                0001 rlib, 0002 bridge module, 0003-0014 behaviour fixes (+ README.txt)
   specs/                  codebrix.yml (the contract), wgpu.yml, expected-exports.txt,
                           proc-table-notes.txt (per-function notes for the native-module
                           function table; read by the binding generator only)
@@ -422,7 +436,8 @@ FILES
   driver/                 WgpuNativeDriver - the CodeBrix.RustTools dog-food tool
   tools-scripts/          gen-layouts.sh
   build-host.sh           the not-shipped dev-box build
-  refresh-upstream.sh     the bump / re-verify tool (the one network step besides cargo fetch)
+  refresh-upstream.sh     the bump / re-verify tool (network; never part of a build)
+  revendor.sh             makes vendor/ from Cargo.lock (network), or verifies it (--check)
   unstripped/             committed pre-strip twins for crash triage
   output/                 build results, git-ignored (except README.txt + SHA256SUMS)
   BUILD-PROVENANCE.txt    what was built, when, with what, and the result

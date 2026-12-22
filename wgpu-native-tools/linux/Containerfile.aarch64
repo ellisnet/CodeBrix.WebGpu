@@ -11,8 +11,8 @@
 #     podman build --platform linux/arm64 -f Containerfile.aarch64 -t codebrix-wgpu-build-aarch64 \
 #         --build-arg BASE_IMAGE=<pins.env IMAGE_..._DIGEST form> --build-arg RUST_TOOLCHAIN=<pins.env> .
 #
-# and run container-build.sh in it with TARGET_TRIPLE empty (a native build), the stage and the
-# cargo cache volume mounted exactly as build.sh does for the x86_64 image. Expect the image build
+# and run container-build.sh in it with TARGET_TRIPLE empty (a native build) and the stage
+# mounted exactly as build.sh does for the x86_64 image. Expect the image build
 # (rustup + dnf under qemu) to take tens of minutes and the fat-LTO compile hours.
 #
 # WHAT IT ADDS to the digest-pinned manylinux image (AlmaLinux 8, gcc-toolset 14, glibc 2.28) - the network step, at image build:

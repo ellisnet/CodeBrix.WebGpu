@@ -4,6 +4,8 @@
 wgpu-native/** -text
 # The vendored wgpu-hal crate (patches/0010) likewise stays byte-identical to its crates.io archive.
 wgpu-hal/** -text
+# And the vendored naga crate (patches/0014).
+naga/** -text
 # The licence text shipped beside every native binary must be byte-identical on all nine RIDs,
 # whichever OS checked the repository out and ran the build. Its inputs (the crates' licence files,
 # published by their authors - two of them with CRLF line endings - and the standard texts) too.
@@ -24,3 +26,6 @@ licenses/*.sh text eol=lf
 *.tar binary
 *.tar.gz binary
 *.crate binary
+# The vendored Rust crates (revendor.sh): every byte must stay as published - cargo refuses a crate whose files
+# differ from its recorded checksums - so no rule above may touch a file in there. Keep this line last.
+vendor/** -text

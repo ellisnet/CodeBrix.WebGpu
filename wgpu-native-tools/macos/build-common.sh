@@ -52,9 +52,9 @@
 #        is remapped as well.
 #
 # Everything it builds is in this repository: ../wgpu-native (unmodified release tree), ../codebrix-wgpu
-# (our crate), ../patches (applied to a scratch copy), ../linux/pins.env (the shared pins). cargo
-# downloads the crates.io crates ../codebrix-wgpu/Cargo.lock pins (exact versions + checksums,
-# --locked) into ~/.cargo the first time.
+# (our crate), ../patches (applied to a scratch copy), ../linux/pins.env (the shared pins). Every
+# crate comes from ../vendor (codebrix-wgpu/.cargo/config.toml, which also turns cargo's network
+# off): nothing is downloaded, not even the first time.
 #
 # PREREQUISITES (checked, named, never installed):
 #   * the Xcode Command Line Tools (cc, ld, otool, nm, lipo, file, dsymutil, dwarfdump, strip,
@@ -154,7 +154,7 @@ check_common_prerequisites() {
         exit 1; }
     export LIBCLANG_PATH="$LIBCLANG_DIR"
     for f in "$TOOLS_DIR/$WGPU_NATIVE_DIR/src/lib.rs" "$TOOLS_DIR/$WGPU_NATIVE_DIR/ffi/webgpu-headers/webgpu.h" \
-             "$TOOLS_DIR/codebrix-wgpu/Cargo.toml" "$TOOLS_DIR/codebrix-wgpu/Cargo.lock" "$TOOLS_DIR/codebrix-wgpu/src/codebrix.rs" \
+             "$TOOLS_DIR/codebrix-wgpu/Cargo.toml" "$TOOLS_DIR/codebrix-wgpu/Cargo.lock" "$TOOLS_DIR/codebrix-wgpu/.cargo/config.toml" "$TOOLS_DIR/vendor/wgpu-core-$WGPU_CORE_VERSION/.cargo-checksum.json" "$TOOLS_DIR/codebrix-wgpu/src/codebrix.rs" \
              "$TOOLS_DIR/codebrix-wgpu/bridge/bridge.rs" "$TOOLS_DIR/wgpu-hal/src/metal/device.rs" \
              "$TOOLS_DIR/smoke-test.c" "$EXPECTED_EXPORTS" \
              "$TOOLS_DIR/licenses/$LICENSE_NAME" "$TOOLS_DIR/licenses/compose-license-wgpunative.sh"; do
@@ -166,7 +166,7 @@ check_common_prerequisites() {
 }
 
 # ----------------------------------------------------------------------------------------------
-# wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ are copied side by side to scratch and built there; the
+# wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ are copied side by side to scratch and built there; the
 # vendored trees are never written. patches/*.patch are applied to the copy, in name order.
 # ----------------------------------------------------------------------------------------------
 copy_source_to_scratch() {
@@ -176,7 +176,9 @@ copy_source_to_scratch() {
     cp -a "$TOOLS_DIR/$WGPU_NATIVE_DIR" "$scratch/wgpu-native"
     cp -a "$TOOLS_DIR/codebrix-wgpu" "$scratch/codebrix-wgpu"
     cp -a "$TOOLS_DIR/wgpu-hal" "$scratch/wgpu-hal"
-    echo "  copied wgpu-native/ codebrix-wgpu/ wgpu-hal/ -> $scratch"
+    cp -a "$TOOLS_DIR/naga" "$scratch/naga"
+    cp -a "$TOOLS_DIR/vendor" "$scratch/vendor"
+    echo "  copied wgpu-native/ codebrix-wgpu/ wgpu-hal/ naga/ vendor/ -> $scratch"
     PATCHES_APPLIED=""
     for p in "$PATCH_DIR"/*.patch; do
         echo "  applying $(basename "$p")"
@@ -205,7 +207,14 @@ cargo_build() {
     local scratch_real; scratch_real="$(cd "$scratch" && pwd -P)"
     local flags="--remap-path-prefix=$scratch=wgpu-native-tools"
     [ "$scratch_real" = "$scratch" ] || flags="$flags"$'\x1f'"--remap-path-prefix=$scratch_real=wgpu-native-tools"
-    export CARGO_ENCODED_RUSTFLAGS="$flags"$'\x1f'"--remap-path-prefix=$cargo_home=cargo-home"
+    flags="$flags"$'\x1f'"--remap-path-prefix=$cargo_home=cargo-home"
+    # vendor/ -> where cargo would have unpacked the same crates (linux/pins.env, CARGO_REGISTRY_SRC); the last match wins.
+    local crates="cargo-home/registry/src/$CARGO_REGISTRY_SRC"
+    local s
+    for s in "$scratch" "$scratch_real"; do
+        flags="$flags"$'\x1f'"--remap-path-prefix=$s/vendor=$crates"$'\x1f'"--remap-path-prefix=$s/codebrix-wgpu/../vendor=$crates"
+    done
+    export CARGO_ENCODED_RUSTFLAGS="$flags"
     # The export list for ld: specs/expected-exports.txt with Mach-O's leading underscore. cc-exports.sh
     # (the linker cargo is told to use for this target) swaps it in for the list rustc generates.
     EXPORTS_LIST="$target_dir.exported-symbols.txt"
@@ -214,7 +223,7 @@ cargo_build() {
     export CODEBRIX_WGPU_EXPORTS_FOR="$LIB_NAME"
     local linker_var; linker_var="CARGO_TARGET_$(printf '%s' "$triple" | tr 'a-z-' 'A-Z_')_LINKER"
     export "$linker_var=$TOOLS_DIR/macos/cc-exports.sh"
-    CARGO_COMMAND_LINE="MACOSX_DEPLOYMENT_TARGET=$MACOS_MIN $linker_var=macos/cc-exports.sh cargo +$RUST_TOOLCHAIN build --release --locked --target $triple (rustflags: --remap-path-prefix <scratch>, <cargo home>; ld -exported_symbols_list = specs/expected-exports.txt)"
+    CARGO_COMMAND_LINE="MACOSX_DEPLOYMENT_TARGET=$MACOS_MIN $linker_var=macos/cc-exports.sh cargo +$RUST_TOOLCHAIN build --release --locked --target $triple (rustflags: --remap-path-prefix <scratch>, <cargo home>, <scratch>/vendor; ld -exported_symbols_list = specs/expected-exports.txt)"
     echo "  $CARGO_COMMAND_LINE"
     ( cd "$scratch/codebrix-wgpu" && cargo "+$RUST_TOOLCHAIN" build --release --locked --target "$triple" ) > "$target_dir.build.log" 2>&1 \
         || { echo "ERROR: cargo build failed - see $target_dir.build.log" >&2; tail -40 "$target_dir.build.log" >&2; exit 1; }
@@ -380,7 +389,7 @@ run_macos_build() {
     echo " started : $started_at"
     echo " host    : $(uname -m), macOS $(sw_vers -productVersion 2>/dev/null || echo unknown)"
     echo " route   : $route"
-    echo " source  : $TOOLS_DIR/{wgpu-native,codebrix-wgpu}  (vendored; crates.io crates per Cargo.lock)"
+    echo " source  : $TOOLS_DIR/{wgpu-native,codebrix-wgpu}  (vendored; every crate from $TOOLS_DIR/vendor)"
     echo
 
     echo "--- prerequisites ---"

@@ -15,11 +15,11 @@
 //                 [--env KEY=VALUE ...]
 //       RustWorkbench.BuildAndroidAsync with AndroidLinkProfile (the NDK's clang as linker and C
 //       compiler, llvm-ar), release, --locked; the .so lands in <out>/<triple>/.
-//   linux-build  --stage <dir with wgpu-native/ + codebrix-wgpu/> --image <name:tag> --target <x64|arm64|riscv64>
+//   linux-build  --stage <dir with wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/> --image <name:tag> --target <x64|arm64|riscv64>
 //                --out <dir> --endpoint <unix://...> [--label-prefix p] [--cache-volume v]
 //                [--container-prefix c] [--env KEY=VALUE ...]
 //       CodeBrix.RustTools.Docker: engine check, image (an existing local image, no layers),
-//       container (labelled; cargo cache volume), source copy, `cargo fetch` (network), licence
+//       container (labelled; its cargo cache volume stays empty), source copy, licence
 //       audit in the container, `cargo build --release --locked --offline`, artifact retrieval.
 //   cleanup --endpoint <unix://...> [--label-prefix p] [--cache-volume v] [--container-prefix c] [--volumes]
 //       CleanupAsync: every container (and with --volumes the cache/target volumes) carrying the
@@ -54,7 +54,7 @@ namespace WgpuNativeDriver
     {
         // crates.io crates the build takes from a vendored copy (codebrix-wgpu/Cargo.toml [patch.crates-io]):
         // cargo reports them as local packages, but they are third-party crates compiled into the library.
-        private static readonly HashSet<string> VendoredCratesIoCrates = new(StringComparer.Ordinal) { "wgpu-hal" };
+        private static readonly HashSet<string> VendoredCratesIoCrates = new(StringComparer.Ordinal) { "wgpu-hal", "naga" };
 
         private static async Task<int> Main(string[] args)
         {
@@ -315,13 +315,8 @@ namespace WgpuNativeDriver
             var copy = await workbench.CopySourceAsync(container, stage);
             Log($"copied {copy.FileCount} files ({copy.TotalBytes} bytes) into {copy.ContainerDirectory} in {copy.Duration.TotalSeconds:F1}s");
 
+            // No `cargo fetch`: every crate is in the stage's vendor/ folder (codebrix-wgpu/.cargo/config.toml).
             var env = EnvOf(o);
-            var fetchOptions = new CargoBuildOptions { WorkingDirectory = "codebrix-wgpu", Locked = true };
-            foreach (var kv in env) { fetchOptions.Environment[kv.Key] = kv.Value; }
-            var fetch = await workbench.RunCargoAsync(container, CargoCommand.Fetch, fetchOptions, target);
-            Log($"cargo fetch: {(fetch.Success ? "ok" : "FAILED")} in {fetch.Duration.TotalSeconds:F0}s ({fetch.CommandLine})");
-            if (!fetch.Success) { Console.Error.WriteLine(fetch.StandardError); return 1; }
-
             var buildOptions = new CargoBuildOptions
             {
                 WorkingDirectory = "codebrix-wgpu",

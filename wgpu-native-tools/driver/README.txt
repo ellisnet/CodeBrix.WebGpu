@@ -17,11 +17,12 @@ and is never packed. The scripts run it; you can too:
   android-build  RustWorkbench.BuildAndroidAsync + AndroidLinkProfile
                  (android/build.sh)
   linux-build    CodeBrix.RustTools.Docker: engine, image, container, source
-                 copy, cargo fetch, in-container licence audit, cargo build
-                 (linux/build.sh: fills the cargo cache volume and produces the
-                 reproducibility twin of the network-free shipped compile)
+                 copy, in-container licence audit, cargo build with the crates
+                 of vendor/ (linux/build.sh: the reproducibility twin of the
+                 network-free shipped compile)
   cleanup        DockerRustWorkbench.CleanupAsync for this folder's label prefix
-                 (codebrix.webgpu.natives); --volumes also drops the cargo cache
+                 (codebrix.webgpu.natives); --volumes also drops the (empty) cargo cache
+                 volume
 
 Options of each command: the header of Program.cs. Gaps and bugs found while dog-fooding the 1.0.283.434 packages are recorded in
 ../BUILD-PROVENANCE.txt and were fixed the same day (2026-10-10) in

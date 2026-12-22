@@ -36,9 +36,9 @@
 # target) over a scratch copy of codebrix-wgpu (patches applied). A linked crate the policy rejects
 # or cannot resolve STOPS it (exit 3) - such a crate must never ship. For each linked crate it picks
 # the licence (MIT where offered, then Apache-2.0, Zlib, ISC, BSD-2/3-Clause, Unicode-3.0, CC0-1.0;
-# every term of an AND), copies the matching licence files (and an Apache NOTICE) out of cargo's
-# registry, and records the authors cargo metadata reports for crates that ship no licence file.
-# Reads only this repository (and, for --refresh, cargo's registry + the RustTools packages).
+# every term of an AND), copies the matching licence files (and an Apache NOTICE) out of vendor/,
+# and records the authors cargo metadata reports for crates that ship no licence file.
+# Reads only this repository (and, for --refresh, the RustTools packages).
 # ==============================================================================================
 set -euo pipefail
 
@@ -53,7 +53,7 @@ PREFERENCE="MIT Apache-2.0 Zlib ISC BSD-2-Clause BSD-3-Clause Unicode-3.0 CC0-1.
 # crates.io crates the build takes from a vendored copy (codebrix-wgpu/Cargo.toml [patch.crates-io]):
 # their lock entries carry no registry source, but they are crates.io crates compiled into the library
 # and are accounted for exactly like the others (driver/Program.cs keeps the same list).
-VENDORED_CRATES="wgpu-hal"
+VENDORED_CRATES="wgpu-hal naga"
 ALL_TRIPLES="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64gc-unknown-linux-gnu aarch64-linux-android x86_64-linux-android x86_64-pc-windows-msvc aarch64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin"
 
 # "name version" of every crates.io package of the lock: registry entries + the vendored crates.io crates.
@@ -264,8 +264,9 @@ refresh() {
     cp -a "$TOOLS_DIR/wgpu-native" "$scratch/src/wgpu-native"
     cp -a "$TOOLS_DIR/codebrix-wgpu" "$scratch/src/codebrix-wgpu"
     cp -a "$TOOLS_DIR/wgpu-hal" "$scratch/src/wgpu-hal"
+    cp -a "$TOOLS_DIR/naga" "$scratch/src/naga"
+    cp -a "$TOOLS_DIR/vendor" "$scratch/src/vendor"         # every other crate (codebrix-wgpu/.cargo/config.toml)
     for p in "$TOOLS_DIR"/patches/*.patch; do ( cd "$scratch/src" && patch -p1 --forward --batch --quiet < "$p" ); done
-    ( cd "$scratch/src/codebrix-wgpu" && cargo fetch --locked > /dev/null )
 
     echo "--- CodeBrix.RustTools licence audit (driver license-audit) ---"
     local rc=0

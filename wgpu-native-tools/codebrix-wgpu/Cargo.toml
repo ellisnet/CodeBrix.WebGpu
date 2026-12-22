@@ -14,10 +14,11 @@
 #   0002  pub mod codebrix_bridge        bridge/bridge.rs compiled as a child of wgpu-native's root
 # Building THIS folder in place fails on purpose (../wgpu-native has no rlib target).
 #
-# "wgpu-hal" is the one crates.io crate that is VENDORED as well (../wgpu-hal, the unmodified
-# crates.io archive of the version Cargo.lock pins; UPSTREAM.txt): patches/0010 changes its Metal
-# backend, so [patch.crates-io] below replaces the registry crate with the patched scratch copy.
-# Same version, so every dependent resolves exactly as before; the lock entry has no source/checksum.
+# "wgpu-hal" and "naga" have folders of their own (../wgpu-hal, ../naga: the unmodified crates.io
+# archives of the versions Cargo.lock pins; UPSTREAM.txt) because patches change them (0010 + 0012: the
+# Metal backend; 0014: the SPIR-V writer): [patch.crates-io] below replaces the crates with the patched
+# scratch copies. Every other crate comes from ../vendor (.cargo/config.toml).
+# Same version, so every dependent resolves exactly as before; their lock entries have no source/checksum.
 #
 # Versions: every crate resolves to EXACTLY what wgpu-native v29.0.1.1's Cargo.lock pins - Cargo.lock
 # here is that lock plus this package (no `cargo update`, ever, outside a recorded upstream bump).
@@ -83,6 +84,8 @@ objc2-metal = { version = "0.3", default-features = false, features = [
 # uses the vendored, patched copy in place of the crates.io crate. Nothing is fetched for it.
 [patch.crates-io]
 wgpu-hal = { path = "../wgpu-hal" }
+# patches/0014 (WGSL `!=` on floats in SPIR-V) edits naga in the same way.
+naga = { path = "../naga" }
 
 # The shipped profile. strip is NOT set: the build scripts keep an unstripped twin (debug = true
 # gives it full symbols) and strip the copy that ships.

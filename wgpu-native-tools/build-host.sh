@@ -5,7 +5,7 @@
 #
 #   ./build-host.sh
 #
-# Copies wgpu-native/ + codebrix-wgpu/ into build-scratch/host/src (patches/*.patch applied to
+# Copies wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ into build-scratch/host/src (patches/*.patch applied to
 # the copy), builds the release cdylib with the host's own cargo - DELIBERATELY whatever toolchain
 # rustup has as this machine's default (or RUSTUP_TOOLCHAIN if you set it): this output is never
 # shipped. Every shipped RID is built with linux/pins.env's RUST_TOOLCHAIN instead. Stages it as
@@ -18,8 +18,8 @@
 # machine has. Shipped Linux binaries come only from linux/build.sh.
 #
 # Needs: cargo + rustc (rustup), a C compiler (cc), libclang for wgpu-native's bindgen step
-# (Debian: apt install libclang-dev - or set LIBCLANG_PATH), patch. Installs nothing. cargo may
-# download the crates Cargo.lock pins into ~/.cargo the first time (crates.io only; --locked).
+# (Debian: apt install libclang-dev - or set LIBCLANG_PATH), patch. Installs and
+# downloads nothing: every crate comes from vendor/.
 # ==============================================================================================
 set -euo pipefail
 trap 'rc=$?; echo "ERROR: build-host.sh failed (exit $rc) at line $LINENO: $BASH_COMMAND" >&2' ERR
@@ -44,6 +44,8 @@ mkdir -p "$SRC" "$OUT"
 cp -a "$TOOLS_DIR/$WGPU_NATIVE_DIR" "$SRC/wgpu-native"
 cp -a "$TOOLS_DIR/codebrix-wgpu" "$SRC/codebrix-wgpu"
 cp -a "$TOOLS_DIR/wgpu-hal" "$SRC/wgpu-hal"
+cp -a "$TOOLS_DIR/naga" "$SRC/naga"
+cp -a "$TOOLS_DIR/vendor" "$SRC/vendor"             # every other crate (codebrix-wgpu/.cargo/config.toml)
 for p in "$TOOLS_DIR"/patches/*.patch; do
     ( cd "$SRC" && patch -p1 --forward --batch --quiet < "$p" ) || { echo "ERROR: $(basename "$p") did not apply." >&2; exit 1; }
 done

@@ -9,7 +9,7 @@
 #                                                                              else; for proofs)
 #   e.g.  ./refresh-upstream.sh v29.0.1.1
 #
-# THE ONLY NETWORK STEP OF THIS FOLDER besides `cargo fetch` (crates.io). It:
+# THE ONLY NETWORK STEP OF THIS FOLDER (with revendor.sh, which it runs). No build uses the network. It:
 #   1. downloads https://github.com/gfx-rs/wgpu-native/archive/refs/tags/<tag>.tar.gz;
 #   2. finds the webgpu-headers commit that tag pins as its ffi/webgpu-headers submodule (GitHub
 #      contents API, unauthenticated) unless you pass it, and downloads
@@ -18,18 +18,18 @@
 #   3. records both sha256s (upstream-downloads/SHA256SUMS; the archives are kept there);
 #   4. assembles the tree: the wgpu-native archive with webgpu-headers unpacked into
 #      ffi/webgpu-headers/ (examples/vendor/glfw stays empty - examples only, never built);
-#   4b. downloads the wgpu-hal crate the new upstream Cargo.lock pins from crates.io
-#      (https://static.crates.io/crates/wgpu-hal/wgpu-hal-<version>.crate), FAILS unless its sha256
+#   4b. downloads the wgpu-hal and naga crates the new upstream Cargo.lock pins from crates.io
+#      (https://static.crates.io/crates/<name>/<name>-<version>.crate), FAILS unless each sha256
 #      equals the lock's checksum, and unpacks it (vendored for patches/0010; README.txt);
 #   5. applies patches/*.patch to a SCRATCH copy and FAILS LOUDLY if one does not apply;
 #   6. prints the delta of the C API between the current and the new trees: functions, structs
 #      and enums of webgpu.h and wgpu.h (the YAML generator's inputs: webgpu.yml changes too);
 #   7. (without --into) replaces wgpu-native/ wholesale - never touching codebrix-wgpu/, patches/,
 #      specs/ or any script - re-derives codebrix-wgpu/Cargo.lock from the new upstream lock (only
-#      our package is added and wgpu-hal becomes the vendored path entry; cargo prunes what no
+#      our package is added and wgpu-hal and naga become path entries; cargo prunes what no
 #      longer links; the script proves no upstream version changed), moves the "=" pins of wgpu-core / wgpu-types / wgpu-hal in
-#      codebrix-wgpu/Cargo.toml to the new lock's versions, updates linux/pins.env, and prints the
-#      remaining steps (the exact bump recipe is in README.txt, "BUMPING WGPU").
+#      codebrix-wgpu/Cargo.toml to the new lock's versions, updates linux/pins.env, makes vendor/ anew from
+#      the new lock (revendor.sh; crates.io), and prints the remaining steps (the exact bump recipe is in README.txt, "BUMPING WGPU").
 #
 # Needs: curl, tar, jq, sha256sum, patch, cargo (for the lock step). Installs nothing.
 # ==============================================================================================
@@ -38,6 +38,9 @@ trap 'rc=$?; echo "ERROR: refresh-upstream.sh failed (exit $rc) at line $LINENO:
 
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DL="$TOOLS_DIR/upstream-downloads"
+# The crates.io crates patches/*.patch change: each has a folder of its own here and a [patch.crates-io] line in
+# codebrix-wgpu/Cargo.toml (revendor.sh covers every other crate).
+PATCHED_CRATES="naga wgpu-hal"
 for t in curl tar jq sha256sum patch; do
     command -v "$t" > /dev/null 2>&1 || { echo "ERROR: $t is not installed (this script installs nothing)." >&2; exit 1; }
 done
@@ -79,22 +82,29 @@ mv "$WORK/a/wgpu-native-$VERSION" "$NEW"
 mv "$WORK/b/webgpu-headers-$COMMIT" "$NEW/ffi/webgpu-headers"
 echo "  $(find "$NEW" -type f | wc -l) files"
 
-echo "--- wgpu-hal (vendored for patches/0010) ---"
-HAL="$(awk '/^name = "wgpu-hal"$/{getline; gsub(/version = |"/, ""); print; exit}' "$NEW/Cargo.lock")"
-HAL_SUM="$(awk '/^name = "wgpu-hal"$/{f=1} f && /^checksum = /{gsub(/checksum = |"/, ""); print; exit}' "$NEW/Cargo.lock")"
-[ -n "$HAL" ] && [ -n "$HAL_SUM" ] || { echo "ERROR: the new upstream Cargo.lock has no crates.io wgpu-hal entry with a checksum." >&2; exit 1; }
-HAL_CRATE="wgpu-hal-$HAL.crate"
-curl -fsSL "https://static.crates.io/crates/wgpu-hal/$HAL_CRATE" -o "$WORK/dl/$HAL_CRATE"
-HAL_SHA="$(sha256sum "$WORK/dl/$HAL_CRATE" | cut -d' ' -f1)"
-[ "$HAL_SHA" = "$HAL_SUM" ] || { echo "ERROR: $HAL_CRATE sha256 $HAL_SHA differs from the lock's checksum $HAL_SUM." >&2; exit 1; }
-mkdir -p "$WORK/wgpu-hal"
-tar -xzf "$WORK/dl/$HAL_CRATE" -C "$WORK/wgpu-hal" --strip-components=1
-echo "  $HAL_CRATE  sha256 $HAL_SHA (= Cargo.lock checksum)  $(find "$WORK/wgpu-hal" -type f | wc -l) files"
+echo "--- the crates patches change: $PATCHED_CRATES ---"
+CRATE_ARCHIVES=""; : > "$WORK/crates.sha256"
+declare -A CRATE_VERSION
+for c in $PATCHED_CRATES; do
+    v="$(awk -v n="name = \"$c\"" '$0 == n {getline; gsub(/version = |"/, ""); print; exit}' "$NEW/Cargo.lock")"
+    sum="$(awk -v n="name = \"$c\"" '$0 == n {f=1} f && /^checksum = /{gsub(/checksum = |"/, ""); print; exit}' "$NEW/Cargo.lock")"
+    [ -n "$v" ] && [ -n "$sum" ] || { echo "ERROR: the new upstream Cargo.lock has no crates.io $c entry with a checksum." >&2; exit 1; }
+    curl -fsSL "https://static.crates.io/crates/$c/$c-$v.crate" -o "$WORK/dl/$c-$v.crate"
+    sha="$(sha256sum "$WORK/dl/$c-$v.crate" | cut -d' ' -f1)"
+    [ "$sha" = "$sum" ] || { echo "ERROR: $c-$v.crate sha256 $sha differs from the lock's checksum $sum." >&2; exit 1; }
+    mkdir -p "$WORK/$c"
+    tar -xzf "$WORK/dl/$c-$v.crate" -C "$WORK/$c" --strip-components=1
+    find "$WORK/$c" -type f \( -name .gitignore -o -name .gitattributes \) -delete     # they would act on this repository
+    CRATE_VERSION[$c]="$v"; CRATE_ARCHIVES="$CRATE_ARCHIVES $c-$v.crate"
+    printf '%s  %s\n' "$sha" "$c-$v.crate" >> "$WORK/crates.sha256"
+    echo "  $c-$v.crate  sha256 $sha (= Cargo.lock checksum)  $(find "$WORK/$c" -type f | wc -l) files"
+done
+HAL="${CRATE_VERSION[wgpu-hal]}"
 
 echo "--- patches (scratch copy) ---"
 mkdir -p "$WORK/patched"
 cp -a "$NEW" "$WORK/patched/wgpu-native"
-cp -a "$WORK/wgpu-hal" "$WORK/patched/wgpu-hal"
+for c in $PATCHED_CRATES; do cp -a "$WORK/$c" "$WORK/patched/$c"; done
 for p in "$TOOLS_DIR"/patches/*.patch; do
     ( cd "$WORK/patched" && patch -p1 --forward --batch < "$p" ) \
         || { echo "ERROR: $(basename "$p") DOES NOT APPLY to $TAG. Fix the patch (see patches/README.txt) before anything else." >&2; exit 1; }
@@ -131,19 +141,20 @@ fi
 if [ -n "$INTO" ]; then
     rm -rf "$INTO"; mkdir -p "$(dirname "$INTO")"
     cp -a "$NEW" "$INTO"
-    rm -rf "$INTO-wgpu-hal"; cp -a "$WORK/wgpu-hal" "$INTO-wgpu-hal"
-    printf '%s  %s\n%s  %s\n%s  %s\n' "$HEADERS_SHA" "$HEADERS_TGZ" "$HAL_SHA" "$HAL_CRATE" "$NATIVE_SHA" "$NATIVE_TGZ" > "$INTO.SHA256SUMS"
-    echo "--- --into: the assembled trees are $INTO and $INTO-wgpu-hal (nothing in the repository was changed) ---"
+    for c in $PATCHED_CRATES; do rm -rf "${INTO:?}-$c"; cp -a "$WORK/$c" "$INTO-$c"; done
+    { printf '%s  %s\n' "$HEADERS_SHA" "$HEADERS_TGZ" "$NATIVE_SHA" "$NATIVE_TGZ"; cat "$WORK/crates.sha256"; } | LC_ALL=C sort -k2 > "$INTO.SHA256SUMS"
+    echo "--- --into: the assembled trees are $INTO and $INTO-<crate> for $PATCHED_CRATES (nothing in the repository was changed) ---"
     exit 0
 fi
 
-echo "--- replacing wgpu-native/, wgpu-hal/ and upstream-downloads/ ---"
-rm -rf "$TOOLS_DIR/wgpu-native" "$TOOLS_DIR/wgpu-hal"
+echo "--- replacing wgpu-native/, $PATCHED_CRATES and upstream-downloads/ ---"
+rm -rf "$TOOLS_DIR/wgpu-native" "$TOOLS_DIR/wgpu-hal" "$TOOLS_DIR/naga"
 cp -a "$NEW" "$TOOLS_DIR/wgpu-native"
-cp -a "$WORK/wgpu-hal" "$TOOLS_DIR/wgpu-hal"
-find "$DL" -maxdepth 1 -type f \( -name 'wgpu-native-*.tar.gz' -o -name 'webgpu-headers-*.tar.gz' -o -name 'wgpu-hal-*.crate' \) -delete
-cp "$WORK/dl/$NATIVE_TGZ" "$WORK/dl/$HEADERS_TGZ" "$WORK/dl/$HAL_CRATE" "$DL/"
-( cd "$DL" && sha256sum "$HEADERS_TGZ" "$HAL_CRATE" "$NATIVE_TGZ" > SHA256SUMS )
+for c in $PATCHED_CRATES; do cp -a "$WORK/$c" "$TOOLS_DIR/$c"; done
+find "$DL" -maxdepth 1 -type f \( -name 'wgpu-native-*.tar.gz' -o -name 'webgpu-headers-*.tar.gz' -o -name '*.crate' \) -delete
+cp "$WORK/dl/$NATIVE_TGZ" "$WORK/dl/$HEADERS_TGZ" "$DL/"
+for a in $CRATE_ARCHIVES; do cp "$WORK/dl/$a" "$DL/"; done
+( cd "$DL" && sha256sum "$HEADERS_TGZ" "$NATIVE_TGZ" $CRATE_ARCHIVES | LC_ALL=C sort -k2 > SHA256SUMS )
 
 echo "--- codebrix-wgpu/Cargo.lock from the new upstream lock ---"
 command -v cargo > /dev/null 2>&1 || { echo "ERROR: cargo is needed for the lock step." >&2; exit 1; }
@@ -155,9 +166,10 @@ echo "  codebrix-wgpu/Cargo.toml pins: wgpu-core =$CORE, wgpu-types =$TYPES, wgp
 mkdir -p "$WORK/lock"
 cp -a "$WORK/patched/wgpu-native" "$WORK/lock/wgpu-native"
 cp -a "$TOOLS_DIR/codebrix-wgpu" "$WORK/lock/codebrix-wgpu"
-cp -a "$WORK/patched/wgpu-hal" "$WORK/lock/wgpu-hal"
+rm -rf "$TOOLS_DIR/build-scratch/refresh/lock/codebrix-wgpu/.cargo"     # the new versions are not in vendor/ yet: this step reads crates.io
+for c in $PATCHED_CRATES; do cp -a "$WORK/patched/$c" "$WORK/lock/$c"; done
 cp "$NEW/Cargo.lock" "$WORK/lock/codebrix-wgpu/Cargo.lock"
-# adds our package and turns the wgpu-hal entry into the [patch.crates-io] path entry; no `cargo update`
+# adds our package and turns the entries of the patched crates into [patch.crates-io] path entries; no `cargo update`
 ( cd "$WORK/lock/codebrix-wgpu" && cargo metadata --format-version 1 > /dev/null )
 ext() { awk '/^name = /{n=$3} /^version = /{print n, $3}' "$1" | LC_ALL=C sort; }
 CHANGED="$(LC_ALL=C comm -13 <(ext "$NEW/Cargo.lock") <(ext "$WORK/lock/codebrix-wgpu/Cargo.lock") | grep -v '"codebrix-wgpu"' || true)"
@@ -171,6 +183,9 @@ sed -i -E "s/^WGPU_NATIVE_TAG=.*/WGPU_NATIVE_TAG=$TAG/; s/^WGPU_NATIVE_TARBALL_S
            s/^WEBGPU_HEADERS_COMMIT=.*/WEBGPU_HEADERS_COMMIT=$COMMIT/; s/^WEBGPU_HEADERS_TARBALL_SHA256=.*/WEBGPU_HEADERS_TARBALL_SHA256=$HEADERS_SHA/; \
            s/^WGPU_CORE_VERSION=.*/WGPU_CORE_VERSION=$CORE/; s/^RUST_TOOLCHAIN=.*/RUST_TOOLCHAIN=$RUST/" "$TOOLS_DIR/linux/pins.env"
 echo "  WGPU_NATIVE_TAG=$TAG  WEBGPU_HEADERS_COMMIT=$COMMIT  WGPU_CORE_VERSION=$CORE  RUST_TOOLCHAIN=$RUST"
+
+echo "--- vendor/ (every crates.io crate of the new lock) ---"
+bash "$TOOLS_DIR/revendor.sh"
 
 cat <<NEXT
 

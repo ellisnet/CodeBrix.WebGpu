@@ -21,13 +21,12 @@
 #      digest-pinned manylinux_2_28_x86_64 image + clang/lld + Rust RUST_TOOLCHAIN + the aarch64 and
 #      riscv64 cross sysroots, which export-sysroot.sh takes from THEIR pinned manylinux images).
 #      Building it is the one container step that installs tools from the network.
-#   2. Stages wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ in build-scratch/linux/stage (patches applied there).
+#   2. Stages wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ in build-scratch/linux/stage (patches applied there).
 #   3. DOG-FOODS CodeBrix.RustTools.Docker through ../driver (linux-build): engine check, image,
-#      labelled container, source copy, `cargo fetch` (network on - crates.io only, pinned by
-#      Cargo.lock) into the cargo cache volume, licence audit inside the container, and a full
-#      `cargo build --release --locked --offline`. That library is the REPRODUCIBILITY TWIN.
+#      labelled container, source copy, licence audit inside the container, and a full
+#      `cargo build --release --locked --offline`: every crate comes from vendor/. That library is the REPRODUCIBILITY TWIN.
 #   4. Compiles the SHIPPED library with plain podman: `podman run --network none` of the same
-#      image with the same source path (/work) and the cargo cache volume (container-build.sh).
+#      image with the same source path (/work) and no cargo cache at all (container-build.sh).
 #      (RustTools.Docker cannot switch a container's network off - see the FIXLIST note in
 #      ../BUILD-PROVENANCE.txt; hence this second, network-free compile.) The two builds must be
 #      byte-identical; the result is recorded either way.
@@ -76,6 +75,7 @@ for f in "$WGPU_NATIVE_DIR/src/lib.rs" "$WGPU_NATIVE_DIR/ffi/webgpu-headers/webg
     [ -f "$TOOLS_DIR/$f" ] || { echo "ERROR: $TOOLS_DIR/$f is missing. It is part of this repository - restore it from git." >&2; exit 1; }
 done
 bash "$TOOLS_DIR/licenses/compose-license-wgpunative.sh" --check
+[ -f "$TOOLS_DIR/vendor/wgpu-core-$WGPU_CORE_VERSION/.cargo-checksum.json" ] || { echo "ERROR: $TOOLS_DIR/vendor is missing or incomplete. It is part of this repository - restore it from git (./revendor.sh --check verifies it)." >&2; exit 1; }
 
 arch_rid()      { case "$1" in x64) echo linux-x64;; arm64) echo linux-arm64;; riscv64) echo linux-riscv64;; esac; }
 arch_platform() { case "$1" in x64) echo linux/amd64;; arm64) echo linux/arm64;; riscv64) echo linux/riscv64;; esac; }
@@ -124,6 +124,8 @@ stage_source() {
     cp -a "$TOOLS_DIR/$WGPU_NATIVE_DIR" "$stage/wgpu-native"
     cp -a "$TOOLS_DIR/codebrix-wgpu" "$stage/codebrix-wgpu"
     cp -a "$TOOLS_DIR/wgpu-hal" "$stage/wgpu-hal"           # vendored for patches/0010 ([patch.crates-io])
+    cp -a "$TOOLS_DIR/naga" "$stage/naga"                   # vendored for patches/0014 (the same way)
+    cp -a "$TOOLS_DIR/vendor" "$stage/vendor"               # every other crate (codebrix-wgpu/.cargo/config.toml)
     PATCHES_APPLIED=""
     for p in "$TOOLS_DIR"/patches/*.patch; do
         ( cd "$stage" && patch -p1 --forward --batch --quiet < "$p" ) || { echo "ERROR: $(basename "$p") did not apply. Patches are never applied best-effort." >&2; exit 1; }
@@ -131,7 +133,7 @@ stage_source() {
     done
     PATCHES_APPLIED="${PATCHES_APPLIED# }"
     mkdir -p "$stage/target"      # mount point for the network-free compile's target folder
-    echo "  staged    : wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ -> build-scratch/linux/stage (patches: $PATCHES_APPLIED)"
+    echo "  staged    : wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ -> build-scratch/linux/stage (patches: $PATCHES_APPLIED)"
 }
 
 API_PID=""
@@ -149,7 +151,7 @@ ensure_api_socket() {
 stop_api_socket() { [ -n "$API_PID" ] && kill "$API_PID" 2> /dev/null || true; }
 trap stop_api_socket EXIT
 
-RUSTFLAGS_ENCODED="--remap-path-prefix=/work=wgpu-native-tools"$'\x1f'"--remap-path-prefix=/usr/local/cargo/registry=cargo-registry"
+RUSTFLAGS_ENCODED="--remap-path-prefix=/work=wgpu-native-tools"$'\x1f'"--remap-path-prefix=/work/vendor=cargo-registry/src/$CARGO_REGISTRY_SRC"$'\x1f'"--remap-path-prefix=/work/codebrix-wgpu/../vendor=cargo-registry/src/$CARGO_REGISTRY_SRC"
 
 adopt_rid() {
     local rid="$1" src="$OUTPUT_DIR/$1" dest="$RUNTIMES_DIR/$1/native"
@@ -178,7 +180,7 @@ build_arch() {
     ensure_base_present "$base"
     check_emulation "$arch"
 
-    # 3. RustTools.Docker (fetch with network + the reproducibility twin)
+    # 3. RustTools.Docker (the reproducibility twin)
     echo "--- RustTools.Docker (driver linux-build) ---"
     rm -rf "$twin"
     dotnet run --project "$TOOLS_DIR/driver/WgpuNativeDriver.csproj" -- linux-build \
@@ -193,7 +195,7 @@ build_arch() {
     mkdir -p "$out/build" "$SCRATCH/target-$rid"
     "$ENGINE" run --rm --pull=never --network none --platform linux/amd64 --label "$LABEL_PREFIX=1" \
         -v "$SCRATCH/stage":/work:ro,Z -v "$SCRATCH/target-$rid":/work/target:Z \
-        -v "$CARGO_CACHE_VOLUME":/usr/local/cargo/registry -v "$out/build":/out:Z -v "$TOOLS_DIR":/tools:ro,Z \
+        -v "$out/build":/out:Z -v "$TOOLS_DIR":/tools:ro,Z \
         -e TARGET_RID="$rid" -e TARGET_TRIPLE="$triple" -e WGPU_NATIVE_VERSION="$WGPU_NATIVE_TAG" \
         -e CARGO_ENCODED_RUSTFLAGS="$RUSTFLAGS_ENCODED" \
         "$DERIVED" bash /tools/linux/container-build.sh

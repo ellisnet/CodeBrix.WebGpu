@@ -1,0 +1,23 @@
+CodeBrix patch 0014 - WGSL `!=` on floats is true for a NaN in SPIR-V too (naga/src/back/spv/block.rs)
+
+WHAT: one word. The SPIR-V writer emits OpFUnordNotEqual for BinaryOperator::NotEqual on floats, not
+OpFOrdNotEqual. For numbers the two are the same; when an operand is a NaN the unordered comparison is true, as
+IEEE 754 defines `!=`, and the ordered one is false.
+WHY: with OpFOrdNotEqual `x != x`, the usual NaN test, is false for a NaN on every Vulkan device, and `a != b` and
+`!(a == b)` disagree. naga's other backends write `!=` in MSL, HLSL and GLSL, and its own float-to-bool conversion
+in this file already uses OpFUnordNotEqual. WGSL lets an implementation assume that NaNs do not occur, so upstream's
+output is allowed; kernels ported from C (CodeBrix.Graphics3D.Cycles) depend on the IEEE result. The ordered
+comparisons (==, <, <=, >, >=) are already the IEEE ones.
+UPSTREAM: no fix; the same line is in gfx-rs/wgpu trunk (2026-12-22). Re-check on every bump.
+
+--- a/naga/src/back/spv/block.rs
++++ b/naga/src/back/spv/block.rs
+@@ -1198,7 +1198,7 @@
+                             Some(crate::ScalarKind::Sint | crate::ScalarKind::Uint) => {
+                                 spirv::Op::INotEqual
+                             }
+-                            Some(crate::ScalarKind::Float) => spirv::Op::FOrdNotEqual,
++                            Some(crate::ScalarKind::Float) => spirv::Op::FUnordNotEqual,
+                             Some(crate::ScalarKind::Bool) => spirv::Op::LogicalNotEqual,
+                             _ => unimplemented!(),
+                         },

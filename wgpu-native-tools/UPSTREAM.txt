@@ -25,18 +25,28 @@ wgpu-native/ is an unmodified copy of two official upstream archives:
                                   [patch.crates-io] points cargo at the patched
                                   scratch copy.
 
-Everything else the build compiles comes from crates.io, pinned by
-codebrix-wgpu/Cargo.lock (version + sha256 checksum of every crate; the
-2026-10-11 ruling: crates.io crates are "NuGet packages for Rust" and are not
-vendored - wgpu-hal above is the one exception, for its patch). No git-sourced
-or out-of-repository crate is in the lock.
+  naga/                           naga 29.0.3 (gfx-rs) - the crates.io crate archive,
+                                  unpacked unmodified (without its two git files), in a
+                                  folder of its own because
+                                  patches/0014 changes it (as wgpu-hal/).
 
-No build step downloads any of these trees. refresh-upstream.sh is the only script
-that does (to bump or re-verify them); the archives are kept byte for byte in
-upstream-downloads/ so the trees can be re-verified with no network.
+  vendor/                         every other crate the build compiles: the crates.io
+                                  packages of codebrix-wgpu/Cargo.lock, one
+                                  NAME-VERSION folder each, unmodified (`cargo vendor
+                                  --locked --versioned-dirs`; revendor.sh). See THE
+                                  VENDORED CRATES below.
 
-This file lives BESIDE the trees, not inside them, so wgpu-native/ and wgpu-hal/
-stay byte-identical to their archives (not even an added file).
+Nothing the build compiles comes from anywhere else (the ruling of 2026-12-22,
+which replaced the one of 2026-10-11 that let builds fetch crates.io crates). No
+git-sourced or out-of-repository crate is in the lock.
+
+No build step downloads any of these trees. refresh-upstream.sh and revendor.sh are
+the only scripts that do (to bump or re-verify them); the archives of the first four
+are kept byte for byte in upstream-downloads/, and Cargo.lock holds the sha256 of
+every crate's published archive, so the trees can be re-verified.
+
+This file lives BESIDE the trees, not inside them, so wgpu-native/, wgpu-hal/ and
+naga/ stay byte-identical to their archives (not even an added file).
 
 UPSTREAM IDENTITY - wgpu-native
 --------------------------------------------------------------------------------
@@ -82,6 +92,41 @@ Verified       : 2026-10-26 - downloaded, sha256 equal to the lock's checksum, u
                  with --strip-components=1; `diff -r` against a fresh extraction: no
                  difference (84 files).
 
+UPSTREAM IDENTITY - naga
+--------------------------------------------------------------------------------
+Project        : naga (part of wgpu) - https://github.com/gfx-rs/wgpu ;
+                 https://crates.io/crates/naga
+Version        : 29.0.3 - the version wgpu-native v29.0.1.1's Cargo.lock pins
+Archive        : upstream-downloads/naga-29.0.3.crate
+                 (https://static.crates.io/crates/naga/naga-29.0.3.crate)
+SHA-256        : 0dd91265cc2454558f659b3b4b9640f0ddb8cc6521277f166b8a8c181c898079
+                 (= the checksum of naga 29.0.3 in wgpu-native's Cargo.lock)
+Licence        : "MIT OR Apache-2.0" (LICENSE.MIT, LICENSE.APACHE) - used under MIT,
+                 as before (PART 3 of LICENSE-WgpuNative.txt lists it)
+Left out       : its .gitignore and .gitattributes: the first would keep its Cargo.lock
+                 out of this repository, the second would override our -text rule
+Verified       : 2026-12-22 - sha256 equal to the lock's checksum; `diff -r` against a
+                 fresh extraction: no difference but the two files above.
+
+THE VENDORED CRATES (vendor/)
+--------------------------------------------------------------------------------
+Origin         : https://static.crates.io/crates/<name>/<name>-<version>.crate
+Which          : every package of codebrix-wgpu/Cargo.lock with a crates.io source, for
+                 every platform (Windows, macOS and Android need their own), real source
+                 for each - no placeholders. Not in it: wgpu-hal and naga (above)
+Identity       : <crate>/.cargo-checksum.json: "package" is the sha256 of the published
+                 archive (= Cargo.lock's checksum), "files" the sha256 of every file.
+                 cargo refuses a crate whose files differ; `revendor.sh --check` checks
+                 the whole folder against the lock
+Left out       : .gitignore and .gitattributes files (cargo vendor leaves them out: they
+                 would act on this repository)
+Licences       : each folder has its crate's licence files; what links into the library is
+                 in LICENSE-WgpuNative.txt, the rest in licenses/crates/not-linked.txt
+Binary files   : two test fixtures of libloading (tests/nagisa32.dll, nagisa64.dll), which
+                 no build reads; they stay because the crate's checksum list names them
+Verified       : 2026-12-22 - every published archive has the lock's sha256, and every file
+                 of it but the ones left out is byte for byte the file in vendor/.
+
 NOT MODIFIED - VERIFIED 2026-10-11
 --------------------------------------------------------------------------------
   * Both archives match upstream-downloads/SHA256SUMS (sha256sum -c: OK).
@@ -107,7 +152,7 @@ applied to a scratch copy by every script (see patches/README.txt):
        wgpuDevicePoll (CodeBrix)
   0008 surface capability usages (backport of commit 9b52924948 of open PR #630)
   0009 WGPUBool ABI of wgpuDeviceStartGraphicsDebuggerCapture (CodeBrix)
-  0010 opt-in IEEE floating point for WGSL compiled to Metal - the one patch of
+  0010 opt-in IEEE floating point for WGSL compiled to Metal - the first patch of
        wgpu-hal/ (CodeBrix; 2026-10-26)
   0011 pipeline caches for compute / render pipeline creation, through the chained
        WGPUCodebrixPipelineDescriptorExtras (CodeBrix, after the shapes of open draft
@@ -116,8 +161,10 @@ applied to a scratch copy by every script (see patches/README.txt):
        (CodeBrix; 2026-10-27)
   0013 wgpuQueueGetNativeMetalCommandQueue returns the queue instead of NULL, so
        Skia's Metal GRContext can share the WebGPU device (CodeBrix; 2026-10-27)
-The same holds for wgpu-hal/: nothing in it is ever edited; patches/0010 and 0012
-are applied to the scratch copy.
+  0014 WGSL `!=` on floats is true for a NaN in the SPIR-V naga writes - the one patch
+       of naga/ (CodeBrix; 2026-12-22)
+The same holds for wgpu-hal/ and naga/: nothing in them is ever edited; patches/0010,
+0012 and 0014 are applied to the scratch copy.
 
 COMMITTING wgpu-native/: wgpu-native/.gitignore and
 wgpu-native/ffi/webgpu-headers/.gitignore are part of the archives; a nested
@@ -140,4 +187,5 @@ VERIFYING THE SNAPSHOT AGAINST ITS ARCHIVES (no network needed)
     diff -r /tmp/wh wgpu-hal                                    # expect no output
 
 Re-checking against upstream (network): ./refresh-upstream.sh v29.0.1.1 --into /tmp/wr
-then diff -r /tmp/wr wgpu-native and diff -r /tmp/wr-wgpu-hal wgpu-hal.
+then diff -r /tmp/wr wgpu-native, diff -r /tmp/wr-wgpu-hal wgpu-hal and
+diff -r /tmp/wr-naga naga: no output. (./revendor.sh --check verifies vendor/.)

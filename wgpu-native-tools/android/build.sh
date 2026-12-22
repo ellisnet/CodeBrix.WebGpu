@@ -19,7 +19,7 @@
 #                             pinned release every shipped RID is built with - never the host's
 #                             stable by accident)
 #
-# What it does, per ABI: copies wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ into a fixed scratch folder
+# What it does, per ABI: copies wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ into a fixed scratch folder
 # (patches/*.patch applied to the copy, never to the vendored tree) and DOG-FOODS
 # CodeBrix.RustTools (../driver android-build): RustWorkbench.BuildAndroidAsync with
 # AndroidLinkProfile.ForNdk(NDK, API 33) - the NDK's <triple>33-clang as cargo's linker and C
@@ -41,8 +41,8 @@
 #     rustup target add aarch64-linux-android x86_64-linux-android --toolchain 1.93
 # (1.93 = RUST_TOOLCHAIN in linux/pins.env), the pinned NDK, libclang for
 # wgpu-native's bindgen (Debian: sudo apt install libclang-dev, or LIBCLANG_PATH), dotnet 10 (the
-# driver), patch, adb only for DEVICE_*. Installs and downloads nothing except the crates.io
-# crates Cargo.lock pins (cargo, --locked). Modelled on CodeBrix.VideoEncoding.Av1's
+# driver), patch, adb only for DEVICE_*. Installs and downloads nothing: every crate
+# comes from ../vendor (codebrix-wgpu/.cargo/config.toml). Modelled on CodeBrix.VideoEncoding.Av1's
 # av1-native-tools/android/build.sh.
 # ==============================================================================================
 
@@ -226,7 +226,7 @@ driver_build() {
         --env "CARGO_TARGET_DIR=$target_dir" \
         --env "CARGO_TERM_COLOR=never" \
         --env "BINDGEN_EXTRA_CLANG_ARGS_$(printf '%s' "$triple" | tr '-' '_')=--sysroot=$sysroot --target=$triple$API" \
-        --env "CARGO_ENCODED_RUSTFLAGS=--remap-path-prefix=$scratch=wgpu-native-tools"$'\x1f'"--remap-path-prefix=$cargo_home=cargo-home"$'\x1f'"--remap-path-prefix=$NDK=ndk"
+        --env "CARGO_ENCODED_RUSTFLAGS=--remap-path-prefix=$scratch=wgpu-native-tools"$'\x1f'"--remap-path-prefix=$cargo_home=cargo-home"$'\x1f'"--remap-path-prefix=$NDK=ndk"$'\x1f'"--remap-path-prefix=$scratch/vendor=cargo-home/registry/src/$CARGO_REGISTRY_SRC"$'\x1f'"--remap-path-prefix=$scratch/codebrix-wgpu/../vendor=cargo-home/registry/src/$CARGO_REGISTRY_SRC"
 }
 
 build_abi() {
@@ -249,6 +249,8 @@ build_abi() {
     cp -a "$TOOLS_DIR/$WGPU_NATIVE_DIR" "$scratch/wgpu-native"
     cp -a "$TOOLS_DIR/codebrix-wgpu" "$scratch/codebrix-wgpu"
     cp -a "$TOOLS_DIR/wgpu-hal" "$scratch/wgpu-hal"
+    cp -a "$TOOLS_DIR/naga" "$scratch/naga"
+    cp -a "$TOOLS_DIR/vendor" "$scratch/vendor"             # every other crate (codebrix-wgpu/.cargo/config.toml)
     PATCHES_APPLIED=""
     for p in "$TOOLS_DIR/patches"/*.patch; do
         ( cd "$scratch" && patch -p1 --forward --batch --quiet < "$p" ) || { echo "ERROR: patch $(basename "$p") did not apply." >&2; exit 1; }

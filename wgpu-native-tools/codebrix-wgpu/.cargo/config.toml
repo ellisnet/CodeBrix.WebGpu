@@ -1,0 +1,11 @@
+# Every Rust crate comes from this repository: cargo reads ../vendor in place of crates.io, and never uses the
+# network. The build scripts copy this folder and vendor/ side by side into their scratch folders, and cargo reads
+# this file because it runs in this folder. ../revendor.sh makes and checks vendor/ (README.txt, THE RULE).
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "../vendor"
+
+[net]
+offline = true

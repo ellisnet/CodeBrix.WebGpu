@@ -213,7 +213,9 @@ REPOSITORY LAYOUT
   wgpu-native-tools/         everything native - see wgpu-native-tools/README.txt
       wgpu-native/           vendored, unmodified wgpu-native release
       wgpu-native/ffi/webgpu-headers/  vendored, unmodified webgpu-headers
-      wgpu-hal/              vendored, unmodified wgpu-hal crate (patches/0010)
+      wgpu-hal/              vendored, unmodified wgpu-hal crate (patches/0010, 0012)
+      naga/                  vendored, unmodified naga crate (patches/0014)
+      vendor/                every other Rust crate the build compiles, unmodified
       specs/wgpu.yml         hand-maintained transcription of wgpu.h (below)
       specs/codebrix.yml     the CodeBrix extras contract
       specs/expected-exports.txt  GENERATED export list (the symbol gate)
@@ -749,15 +751,20 @@ committed under src/CodeBrix.WebGpu.Native/runtimes/.
 wgpuGetVersion reads WGPU_NATIVE_VERSION at COMPILE time; every build must set
 it (v29.0.1.1), or the library reports 0 and the version test fails.
 
-crates.io RULING: crates on crates.io are treated like NuGet packages -
-Cargo.lock IS the pin (version + checksum per crate). Builds run `cargo fetch`
-with the network on, then compile offline. `cargo update` is never run
-casually: a lock change is a deliberate, recorded upstream bump. Anything NOT
-on crates.io (wgpu-native itself, webgpu-headers) is vendored unmodified. A
-crates.io crate that a patch must change is vendored too (ruling of 2026-10-26),
-so the patched code never comes from outside the repository: today only
-wgpu-hal (patches/0010), as its unmodified crate archive, with
-codebrix-wgpu/Cargo.toml [patch.crates-io] pointing cargo at the patched copy.
+THE SOURCE RULE (ruling of 2026-12-22; it replaces the crates.io ruling of
+2026-10-11): everything that ships in a package of this repository is built from
+source that is IN this repository. No build fetches source or assets from
+anywhere. So every Rust crate is vendored: wgpu-native-tools/vendor/ holds every
+crates.io crate codebrix-wgpu/Cargo.lock names, unmodified, and
+codebrix-wgpu/.cargo/config.toml makes cargo read them there and turns its
+network off. wgpu-native, webgpu-headers and the crates that patches change
+(wgpu-hal: 0010 and 0012; naga: 0014) are vendored beside it. What a build machine still brings is
+its TOOLS: the Rust toolchain (with its standard library), the C toolchains, the
+NDK, the container images. wgpu-native-tools/revendor.sh makes vendor/ from
+Cargo.lock and `revendor.sh --check` proves it is exactly the lock. `cargo
+update` is never run casually: a lock change is a deliberate, recorded upstream
+bump. A crate that a patch must change moves out of vendor/ to a folder of its
+own, as wgpu-hal and naga did, with a [patch.crates-io] line in codebrix-wgpu/Cargo.toml.
 
 
 BUMPING WGPU
@@ -1544,7 +1551,8 @@ PROVENANCE / VENDORED SOURCES
 
 wgpu-native-tools/wgpu-native/ (wgpu-native release, MIT OR Apache-2.0, used
 as MIT), its ffi/webgpu-headers/ (BSD-3-Clause) and wgpu-native-tools/wgpu-hal/
-(the wgpu-hal 29.0.3 crate, MIT OR Apache-2.0, used as MIT) are vendored unmodified;
+(the wgpu-hal 29.0.3 crate, MIT OR Apache-2.0, used as MIT), naga/ (the naga 29.0.3
+crate, the same licences) and vendor/ (every other crate) are vendored unmodified;
 specs/wgpu.yml is a transcription of wgpu.h; the generator re-implements the
 rules of webgpu-headers' Go generator. Details and licence texts:
 THIRD-PARTY-NOTICES.txt and LICENSE-WgpuNative.txt.
