@@ -62,12 +62,28 @@ public sealed unsafe partial class GraphicsContext
             Queue = (IntPtr)native.Queue,
             QueueFamilyIndex = native.QueueFamilyIndex,
             QueueIndex = native.QueueIndex,
-            InstanceApiVersion = native.InstanceApiVersion,
+            InstanceApiVersion = InstanceVersion(native.InstanceApiVersion),
             GetInstanceProcAddr = (IntPtr)native.GetInstanceProcAddr,
             EnabledInstanceExtensions = Names(native.EnabledInstanceExtensions, native.EnabledInstanceExtensionCount),
             EnabledDeviceExtensions = Names(native.EnabledDeviceExtensions, native.EnabledDeviceExtensionCount),
         };
         return true;
+    }
+
+    /// <summary>
+    /// The version the VkInstance was created with. For an instance the engine created, the engine reports the Vulkan
+    /// loader's version instead once that instance has been adopted too (<see cref="AdoptVulkanDevice" /> with this
+    /// context's own objects). It creates its instances with 1.3, or with 1.0 on a 1.0 loader, so the right value is
+    /// known here. What it reports for an adopted device is what the application declared; who created a wrapped
+    /// device is not known.
+    /// </summary>
+    private uint InstanceVersion(uint reported)
+    {
+        const uint Vulkan10 = 1u << 22;
+        const uint Vulkan11 = Vulkan10 | (1u << 12);
+        const uint Vulkan13 = Vulkan10 | (3u << 12);
+        if (IsAdopted || IsWrapped) return reported;
+        return reported < Vulkan11 ? Vulkan10 : Vulkan13;
     }
 
     /// <summary>The Direct3D 12 objects behind the context (adapter, device, queue).</summary>

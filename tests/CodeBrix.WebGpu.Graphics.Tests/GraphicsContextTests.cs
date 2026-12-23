@@ -392,6 +392,27 @@ public class GraphicsContextTests : IClassFixture<GraphicsGpuFixture>
     }
 
     [Fact]
+    public void TryGetVulkanInfo_reports_the_same_instance_version_after_the_device_was_adopted()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        Assert.SkipUnless(gpu.Context.Backend == BackendType.Vulkan, "The device is not on Vulkan.");
+        const uint Vulkan10 = 1u << 22;
+        const uint Vulkan13 = (1u << 22) | (3u << 12);
+        gpu.Context.TryGetVulkanInfo(out VulkanDeviceInfo before).Should().BeTrue();
+
+        //Act
+        using GraphicsContext adopted = GraphicsContext.AdoptVulkanDevice(before);
+        gpu.Context.TryGetVulkanInfo(out VulkanDeviceInfo after).Should().BeTrue();
+        adopted.TryGetVulkanInfo(out VulkanDeviceInfo adoptedInfo).Should().BeTrue();
+
+        //Assert
+        before.InstanceApiVersion.Should().BeOneOf(Vulkan10, Vulkan13);
+        after.InstanceApiVersion.Should().Be(before.InstanceApiVersion);
+        adoptedInfo.InstanceApiVersion.Should().Be(before.InstanceApiVersion);
+    }
+
+    [Fact]
     public void Adoption_of_unusable_handles_reports_a_reason()
     {
         //Arrange
