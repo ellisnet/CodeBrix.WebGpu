@@ -312,7 +312,7 @@ Vulkan-on-Windows tests on non-Windows, AdoptVulkan where the platform has no
 Vulkan. TimingTests prints frames per second per tier (test output and
 bin/<config>/net10.0/skia-tier-timing.txt) and asserts only sanity.
 PackageContentTests checks the Skia nupkg of the same build (documents, no
-runtimes/, dependencies = SkiaSharp 4.159.0 + CodeBrix.WebGpu.Native.MitLicenseForever
+runtimes/, dependencies = SkiaSharp + CodeBrix.WebGpu.Native.MitLicenseForever
 at exactly the pinned version); it skips in local mode, which packs nothing.
 
 The Graphics tests (tests/CodeBrix.WebGpu.Graphics.Tests) copy the same
@@ -870,7 +870,7 @@ csproj (no shared props file):
     CodeBrix.WebGpu.Native.MitLicenseForever at the version pinned in that
     csproj. This is the only form that may be packed and published; the
     nuspec then depends on exactly the pinned version. Before the first Native
-    publish the pin was a placeholder 1.0.0, and every default build/restore
+    publish the pin was a placeholder, and every default build/restore
     of Skia, Graphics, their tests and the samples failed with
       error NU1101: Unable to find package CodeBrix.WebGpu.Native.MitLicenseForever.
       No packages exist with this id in source(s): ..., nuget.org
@@ -901,11 +901,11 @@ very nupkg, including that its Native dependency is exactly V; (5) pack and
 push Skia and Graphics. The two packages do not depend on each other, so
 they can be published in either order after Native.
   Skia nuspec: dependencies CodeBrix.WebGpu.Native.MitLicenseForever V and
-  SkiaSharp 4.159.0, nothing else. Graphics nuspec: exactly three
+  SkiaSharp, nothing else. Graphics nuspec: exactly three
   dependencies - CodeBrix.WebGpu.Native.MitLicenseForever V,
   CodeBrix.Imaging.ApacheLicenseForever (the published version that replaces
   the temporary pin, see VERSIONS AND DEPENDENCY PINS) and
-  CodeBrix.Graphics3D.Gltf2.MitLicenseForever 1.0.290.996.
+  CodeBrix.Graphics3D.Gltf2.MitLicenseForever.
   Verified 2026-10-14 with a scratch copy of the repository whose pin named a
   Native packed into a scratch folder feed (passed with --source on the
   command line, packages restored into a scratch NUGET_PACKAGES): Skia and
@@ -942,12 +942,12 @@ THE PUBLISH SEQUENCE (all three packages, from the repository root)
      commit.
   4. dotnet pack src/CodeBrix.WebGpu.Skia -c Release -o <folder>
      Check: dependencies = CodeBrix.WebGpu.Native.MitLicenseForever V and
-     SkiaSharp 4.159.0 only; lib dll + xml and the five documents (README.md
+     SkiaSharp only; lib dll + xml and the five documents (README.md
      = src/CodeBrix.WebGpu.Skia/README.md); no runtimes/. Publish.
   5. dotnet pack src/CodeBrix.WebGpu.Graphics -c Release -o <folder>
      Check: dependencies = CodeBrix.WebGpu.Native.MitLicenseForever V,
      CodeBrix.Imaging.ApacheLicenseForever (the pinned, published version) and
-     CodeBrix.Graphics3D.Gltf2.MitLicenseForever 1.0.290.996 only; lib dll +
+     CodeBrix.Graphics3D.Gltf2.MitLicenseForever only; lib dll +
      xml and the five documents (README.md =
      src/CodeBrix.WebGpu.Graphics/README.md); no runtimes/. Publish.
      (4 and 5 are independent of each other.) Tag the commit as usual.
@@ -973,16 +973,16 @@ VERSIONS AND DEPENDENCY PINS
   2026>.<day of year>.<minute of day> (UTC). Two packs in one UTC minute get
   the same version - never publish two from one minute.
   A dependency pin moves deliberately, in one change: the csproj
-  PackageReference, the PackageContentTests dependency assertion, this
-  file (PURPOSE AND SCOPE, the publish sequence above) and, for SkiaSharp,
-  the test / sample SkiaSharp.NativeAssets.* versions (same version as
-  SkiaSharp). The package docs name no versions. The Native pin is the
+  PackageReference, the PackageContentTests dependency assertion and, for
+  SkiaSharp, the test / sample SkiaSharp.NativeAssets.* versions (same version
+  as SkiaSharp). No README file names a NuGet package version, this one
+  included: the csproj files are the only record. The Native pin is the
   exception: it lives only in the Skia and Graphics csprojs (their
   PackageContentTests read it from the library's AssemblyMetadata), and it
   moves with every Native publish that Skia/Graphics should pick up
   (HOW SKIA AND GRAPHICS REFERENCE NATIVE, above).
-  JPEG XL FOLLOW-UP: DONE. The CodeBrix.Imaging pin moved from 1.0.285.619 to
-  1.0.287.220 (JPEG XL stills, animation and HDR). Graphics decodes JPEG XL
+  JPEG XL FOLLOW-UP: DONE. The CodeBrix.Imaging pin moved to a version
+  with JPEG XL stills, animation and HDR. Graphics decodes JPEG XL
   textures to sRGB (Images/ImageUpload.JxlTextureDecoder: TargetColor Srgb,
   PQ/HLG tone mapped for a 255-nit display), reads JPEG XL frame durations
   in AnimatedTexture.ReadDurations (ticks at the file's ticks-per-second),
@@ -993,8 +993,8 @@ VERSIONS AND DEPENDENCY PINS
   APNG (the PNG decoder reads the default image only). Releasing this = the
   usual gate, then republish Graphics only (against the already published
   Native).
-  DEPENDENCY BUMP (release 2): Imaging 1.0.287.220 -> 1.0.290.858 and Gltf2
-  1.0.261.293 -> 1.0.290.996 (the samples' Gltf2 pins too). Graphics relies on:
+  DEPENDENCY BUMP (release 2): Imaging and Gltf2 (the samples' Gltf2 pins
+  too). Graphics relies on:
   Configuration.Clone() being an independent copy (ImageUpload.Decoding owns
   its format manager - ImageUploadTests), JxlTargetColor.LinearSrgb for .jxl
   environments (the managed extended inverse sRGB curve is gone; TestJxl
@@ -1026,8 +1026,8 @@ handed to the library and WebGPU writes into it as fast as possible; a surface
 created on a GRContext over Vulkan, Metal or Direct3D 12 gets the zero-copy
 path. The library picks the tier and REPORTS it.
 
-SkiaSharp facts that shaped the design (probed by reflection over SkiaSharp
-4.159.0, net10.0):
+SkiaSharp facts that shaped the design (probed by reflection over SkiaSharp,
+net10.0):
   * GRContext.CreateVulkan / CreateMetal / CreateDirect3D exist; the Linux and
     Windows natives contain the Vulkan backend, Windows also Direct3D, macOS
     Metal (macOS has no Vulkan in SkiaSharp).

@@ -3,8 +3,8 @@ wgpu-native-tools/driver/ - WgpuNativeDriver, the CodeBrix.RustTools dog-food to
 A small .NET 10 console project (WgpuNativeDriver.csproj + Program.cs) through
 which this folder USES the published packages
 
-    CodeBrix.RustTools.MitLicenseForever          1.0.284.266  (nuget.org)
-    CodeBrix.RustTools.Docker.MitLicenseForever   1.0.284.266  (nuget.org)
+    CodeBrix.RustTools.MitLicenseForever          (nuget.org)
+    CodeBrix.RustTools.Docker.MitLicenseForever   (nuget.org)
 
 - its only dependencies. It is NOT part of CodeBrix.WebGpu.slnx, has no tests
 and is never packed. The scripts run it; you can too:
@@ -24,9 +24,9 @@ and is never packed. The scripts run it; you can too:
                  (codebrix.webgpu.natives); --volumes also drops the (empty) cargo cache
                  volume
 
-Options of each command: the header of Program.cs. Gaps and bugs found while dog-fooding the 1.0.283.434 packages are recorded in
+Options of each command: the header of Program.cs. Gaps and bugs found while dog-fooding the packages are recorded in
 ../BUILD-PROVENANCE.txt and were fixed the same day (2026-10-10) in
-CodeBrix.RustTools 1.0.284.266 and CodeBrix.Docker 1.0.284.250: RunCargoAsync
+CodeBrix.RustTools and CodeBrix.Docker: RunCargoAsync
 dropped cargo's JSON messages under podman (a CodeBrix.Docker exec-framing bug;
 linux-build still copies the library out with ExecAsync, which works either
 way), there was no network-off container option (BuildContainerOptions.
