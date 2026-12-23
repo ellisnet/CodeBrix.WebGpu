@@ -120,9 +120,9 @@ WHAT BUILDS WHERE
   win-arm64      windows/build-win-arm64.ps1     ARM64 Windows, or x64 cross   cross-built there 2026-12-22 UTC
                                                                                (v4, reproducible)
   osx-arm64      macos/build-osx-arm64.sh        Apple Silicon Mac             built (Jeremy's Apple Silicon Mac,
-                                                                               2026-10-27 UTC, v4, reproducible)
+                                                                               2026-12-23 UTC, v4, reproducible)
   osx-x64        macos/build-osx-x64.sh          Intel Mac, or Apple Silicon   built there (cross, verified
-                                                 + Rosetta 2                   under Rosetta 2; 2026-10-27 UTC,
+                                                 + Rosetta 2                   under Rosetta 2; 2026-12-23 UTC,
                                                                                v4, reproducible)
   (host)         build-host.sh                   this Linux dev box            NOT shipped
 
@@ -181,7 +181,10 @@ All nine RIDs are built. The five Linux / Android RIDs were rebuilt on 2026-12-2
 with patches 0001-0014 and again that evening with 0001-0015, and the two Windows
 RIDs the same day with patches 0001-0015 (the fourth Windows round had 0001-0014 and was the first with every
 crate from vendor/; the fifth, hours later, added 0015; no script change, 0
-warnings, byte-identical twice, 99 smoke-test checks on Vulkan for win-x64). Each
+warnings, byte-identical twice, 99 smoke-test checks on Vulkan for win-x64). The fifth macOS
+round (2026-12-23 UTC, patches 0001-0015, the first there with every crate from
+vendor/) needed no script change either: 0 warnings, byte-identical twice, 88
+smoke-test checks on Metal on both RIDs, adopted. All nine RIDs carry 0001-0015. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 

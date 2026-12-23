@@ -52,7 +52,9 @@ Common to every entry below
                     Linux / Android entries were rebuilt that day with 0014 on the Mac
                     Pro and again that evening (2026-12-23 UTC) with 0015 on the Dell
                     Precision 7770, the two win-* entries with 0014 and 0015 on
-                    Jeremy's x64 desktop. An entry whose "Contract / fixes" line ends before 0015 is
+                    Jeremy's x64 desktop, and the two osx-* entries with both on
+                    Jeremy's Apple Silicon Mac (2026-12-23 UTC): all nine carry
+                    0001-0015. An entry whose "Contract / fixes" line ends before 0015 is
                     older: with such a library the Native test
                     BuildInfo_patches_are_the_patches_folder_in_apply_order fails.
                     0015 changes what the engine does on Windows only; in the Linux,
@@ -674,8 +676,23 @@ macOS (the two osx-* entries)
                     NO script change: 0 warnings, both twins byte-identical, the
                     88-check smoke test passed on both (osx-x64 under Rosetta 2) - the
                     queue's -device IS the device's MTLDevice - adopted.
-  Reproducibility : YES, from REPRODUCIBLE=1 on both RIDs (2026-10-17, and again 2026-10-27
-                    for contract v4, and for 0012-0013): two builds into
+  Fifth run       : 2026-12-23 00:27-00:30 UTC (the afternoon of 2026-12-22 local), both
+                    RIDs concurrently, REPRODUCIBLE=1, for patches/0014 + 0015 (naga and
+                    wgpu-hal's Vulkan backend: they change the reported fix set here and
+                    no Metal shader, see CURRENCY) - the first macOS round with every
+                    crate from vendor/. The same Mac, now macOS 27.3 (26C62), Xcode 27.3
+                    (27C47), Apple clang 21.0.0 (clang-2100.5.3.3), ld PROJECT:ld-27200,
+                    macOS 27.3 SDK, bash 5.3.20 (the one `env bash` finds), rustup 1.29.3,
+                    the same rustc / cargo 1.93.1; libclang from Command Line Tools 27.3.
+                    NO script change: 0 warnings, both twins byte-identical, the 88-check
+                    smoke test passed on both (osx-x64 under Rosetta 2), adopted. The
+                    shipped dylibs carry no /tmp, /Users or /Volumes string.
+                    Before it, `revendor.sh --check` passed (132 crates, 7580 files) -
+                    with a stand-in for sha256sum on PATH: macOS's own /sbin/sha256sum has
+                    no --quiet and its usage error reads as "a file differs from its
+                    recorded checksum" for every crate. The build does not use it.
+  Reproducibility : YES, from REPRODUCIBLE=1 on both RIDs (2026-10-17, again 2026-10-27
+                    for contract v4 and for 0012-0013, and 2026-12-23): two builds into
                     the same paths gave byte-identical unstripped dylibs (same sha256,
                     same LC_UUID). rustc links with the N_OSO stab timestamps ZEROED
                     (nm -ap shows 0 for all 3 OSO entries) and ld's UUID is content-
@@ -688,7 +705,22 @@ macOS (the two osx-* entries)
                     target/... for our cgu.0.rcgu.o, /Users/<name>/.rustup/... for
                     compiler_builtins) - 2-3 strings per RID, debugger material only;
                     the SHIPPED dylibs carry none (strings -a: 0 hits).
-  Managed tests   : 2026-10-27 (Fourth run, patches 0001-0013), Release,
+  Managed tests   : 2026-12-23 UTC (Fifth run, patches 0001-0015), Release AND Debug
+                    with the same counts, -p:UseLocalNativeProject=true, one `dotnet test
+                    --project` per test project, .NET SDK 11.0.101 (net10.0 test host,
+                    arm64), against the adopted osx-arm64 dylib (sha256 be1ccbe8... in all
+                    three GPU test outputs):
+                      BindingGenerator.Tests  98 passed
+                      Native.Tests            173 tests, 138 passed, 0 failed, 35 skipped
+                      Skia.Tests               90 tests,  80 passed, 0 failed, 10 skipped
+                      Graphics.Tests          908 tests, 875 passed, 2 failed, 31 skipped
+                    The 7 new Native skips are NanComparisonTests (Vulkan only). The 2
+                    Graphics failures are the timestamp tests known since the Third run,
+                    Pass_timestamps_resolve_to_increasing_ticks and Timer_slots_between_
+                    commands_... (src/CodeBrix.WebGpu.Graphics/AGENT-README.txt, GPU timing
+                    on Metal). NOT from this build: with the previous dylib (5aa575ec...)
+                    in a copy of the same test output both fail as well, 3 of 3 runs each.
+                    2026-10-27 (Fourth run, patches 0001-0013), Release,
                     -p:UseLocalNativeProject=true, one `dotnet test --project` per test
                     project, against the adopted osx-arm64 dylib (sha256 5aa575ec... in
                     all three GPU test outputs):
@@ -809,44 +841,45 @@ macOS (the two osx-* entries)
 ================================================================================
 osx-arm64                                                         BUILT + PASSED
 ================================================================================
-Built            : 2026-10-27 02:04:28 UTC (167 s for two builds, REPRODUCIBLE=1)
-Contract / fixes : API version 4; patches 0001-0013; 257 exports (== specs/expected-exports.txt)
+Built            : 2026-12-23 00:27:13 UTC (163 s for two builds, REPRODUCIBLE=1)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
 Built by         : macos/build-osx-arm64.sh (route: native, Apple Silicon)
-Build host       : the Apple Silicon Mac above (macOS 27.0.1, arm64; Xcode 27.0, Apple
-                   clang 21.0.0 clang-2100.3.34.2, macOS 27.0 SDK)
+Build host       : the Apple Silicon Mac above (macOS 27.3, arm64; Xcode 27.3, Apple
+                   clang 21.0.0 clang-2100.5.3.3, macOS 27.3 SDK)
 Toolchain        : rustc 1.93.1 (01f6ddf75 2026-02-11) / cargo 1.93.1 (083ac5135), target
                    aarch64-apple-darwin; Apple clang as the linker driver (through
                    macos/cc-exports.sh); libclang: Command Line Tools
 cargo            : MACOSX_DEPLOYMENT_TARGET=11.0 CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=
                    macos/cc-exports.sh cargo +1.93 build --release --locked --target
                    aarch64-apple-darwin (rustflags: --remap-path-prefix <scratch> (both
-                   /tmp and /private/tmp spellings), <cargo home>; ld -exported_symbols_list
-                   = specs/expected-exports.txt); wgpu-hal from the patched scratch copy of
-                   wgpu-hal/ ([patch.crates-io])
+                   /tmp and /private/tmp spellings), <cargo home>, <scratch>/vendor;
+                   ld -exported_symbols_list = specs/expected-exports.txt); wgpu-hal and naga
+                   from their patched scratch copies ([patch.crates-io]), every other crate
+                   from vendor/
 Profile          : release - opt-level 3, lto fat, codegen-units 1, panic abort, debug true
 File             : libcodebrix_wgpu.dylib - Mach-O 64-bit arm64, thin (lipo: non-fat);
                    install name @rpath/libcodebrix_wgpu.dylib; no LC_RPATH
 Minimum macOS    : 11.0 (checked: LC_BUILD_VERSION minos 11.0; 0 weak imports)
 Size (signed)    : 4287360 bytes (strip -x, then codesign --sign -; signature valid)
-SHA256           : 5aa575ec6da1be79e8a2769ceb3a59d6c09dcd4a566215afc21dbbd52a9a748b
-LC_UUID          : 00399081-F326-3C72-AE01-D8BD1BFBDAB5 (equal in the stripped and the
+SHA256           : be1ccbe8da1e337d00124787aa62fa8f54f2dac1b12acfc5caad20a58007f42f
+LC_UUID          : FC748E25-6A97-36AF-BD9B-8C69AA8B638C (equal in the stripped and the
                    unstripped file)
 Unstripped       : 5062792 bytes -> unstripped/osx-arm64/libcodebrix_wgpu.dylib (committed:
                    well under the 50 MB rule that kept the Windows PDBs out)
-                   sha256 18f826c4393ebcc5d53816acd449df4092d4a97515aebd5d6053ee49188af6bb
+                   sha256 1f46968c88b8bfc0f4b1ce04010f060df274025d83bc1e560ef78b503972f445
 Exports          : exactly the 257 functions of specs/expected-exports.txt
 Dependencies     : /usr/lib/libSystem.B.dylib, /usr/lib/libobjc.A.dylib,
                    /usr/lib/libiconv.2.dylib, and the frameworks QuartzCore, Metal,
                    Foundation, CoreFoundation - nothing from Homebrew, no Vulkan / MoltenVK
 Embedded paths   : none from this machine (no /tmp, /private/tmp or /Users string; the
-                   source names read wgpu-native-tools/wgpu-native/src/... and
-                   wgpu-native-tools/wgpu-hal/src/...)
+                   source names read wgpu-native-tools/{wgpu-native,wgpu-hal,naga}/
+                   src/... and cargo-home/registry/src/... for the vendored crates)
 Build warnings   : 0 (cargo log, both builds)
 Reproducible     : YES (REPRODUCIBLE=1) - two builds into the same paths gave identical
                    unstripped bytes
 Smoke test       : PASSED on the build host (88 checks, 0 failed, SMOKE TEST PASSED, exit 0;
                    Metal backend, Apple M2 Pro): the checks of the v2 round (proc status,
-                   build info - now the 0001-0013 fix set -, struct layouts, compute +
+                   build info - now the 0001-0015 fix set -, struct layouts, compute +
                    render round trips, 0006 map, 0007 poll, capabilities, bounded poll,
                    fault listeners, transitions, wgpu.h Metal getters, Metal texture wrap,
                    AdoptMetalDevice + compute, Vulkan / D3D12 functions -> Error) plus:
@@ -859,44 +892,46 @@ Smoke test       : PASSED on the build host (88 checks, 0 failed, SMOKE TEST PAS
                    GetProcStatus(QueueGetNativeMetalCommandQueue) == Implemented and the
                    queue non-null, the same on every call, its -device the device's
                    MTLDevice (patches/0012-0013); 0 live objects
-Managed proof    : 2026-10-27, Release, -p:UseLocalNativeProject=true, against this exact
-                   file (each test output's copy has the sha256 above): BindingGenerator
-                   98 passed; Native 166 tests, 138 passed, 0 failed, 28 skipped (platform
-                   rules; MetalPreciseMathTests and MetalCommandQueueTests passed); Skia
-                   90 tests, 80 passed, 0 failed, 10 skipped (every GRContext test ran:
-                   ZeroCopy on the owned Metal route, AdoptMetal); Graphics 418 tests, 393
-                   passed, 3 failed, 22 skipped - the 3 are the Metal timestamp tests,
-                   upstream behaviour that predates 0012-0013 (see the macOS header,
-                   Managed tests, Fourth run).
+Managed proof    : 2026-12-23 UTC, Release and Debug, -p:UseLocalNativeProject=true, against
+                   this exact file (each test output's copy has the sha256 above):
+                   BindingGenerator 98 passed; Native 173 tests, 138 passed, 0 failed, 35
+                   skipped (platform rules); Skia 90 tests, 80 passed, 0 failed, 10
+                   skipped; Graphics 908 tests, 875 passed, 2 failed, 31 skipped - the 2
+                   are the known Metal timestamp tests, which fail with the previous dylib
+                   too (see the macOS header, Managed tests).
+Replaces         : the 2026-10-27 02:04 UTC build with patches 0001-0013 (sha256
+                   5aa575ec6da1...748b, LC_UUID 00399081-F326-3C72-AE01-D8BD1BFBDAB5;
+                   same size)
 
 ================================================================================
 osx-x64                                                           BUILT + PASSED
 ================================================================================
-Built            : 2026-10-27 02:04:31 UTC (165 s for two builds, REPRODUCIBLE=1)
-Contract / fixes : API version 4; patches 0001-0013; 257 exports (== specs/expected-exports.txt)
+Built            : 2026-12-23 00:27:13 UTC (164 s for two builds, REPRODUCIBLE=1)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
 Built by         : macos/build-osx-x64.sh (route: cross-compiled on arm64 via --target
                    x86_64-apple-darwin, verified under Rosetta 2)
-Build host       : the Apple Silicon Mac above (macOS 27.0.1, arm64; Xcode 27.0, Apple
-                   clang 21.0.0 clang-2100.3.34.2, macOS 27.0 SDK)
+Build host       : the Apple Silicon Mac above (macOS 27.3, arm64; Xcode 27.3, Apple
+                   clang 21.0.0 clang-2100.5.3.3, macOS 27.3 SDK)
 Toolchain        : rustc 1.93.1 (01f6ddf75 2026-02-11) / cargo 1.93.1 (083ac5135), target
                    x86_64-apple-darwin; Apple clang as the linker driver (through
                    macos/cc-exports.sh); libclang: Command Line Tools
 cargo            : MACOSX_DEPLOYMENT_TARGET=11.0 CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER=
                    macos/cc-exports.sh cargo +1.93 build --release --locked --target
                    x86_64-apple-darwin (rustflags: --remap-path-prefix <scratch> (both
-                   /tmp and /private/tmp spellings), <cargo home>; ld -exported_symbols_list
-                   = specs/expected-exports.txt); wgpu-hal from the patched scratch copy of
-                   wgpu-hal/ ([patch.crates-io])
+                   /tmp and /private/tmp spellings), <cargo home>, <scratch>/vendor;
+                   ld -exported_symbols_list = specs/expected-exports.txt); wgpu-hal and naga
+                   from their patched scratch copies ([patch.crates-io]), every other crate
+                   from vendor/
 Profile          : release - opt-level 3, lto fat, codegen-units 1, panic abort, debug true
 File             : libcodebrix_wgpu.dylib - Mach-O 64-bit x86_64, thin (lipo: non-fat);
                    install name @rpath/libcodebrix_wgpu.dylib; no LC_RPATH
 Minimum macOS    : 11.0 (checked: LC_BUILD_VERSION minos 11.0; 0 weak imports)
 Size (signed)    : 4892544 bytes (strip -x, then codesign --sign -; signature valid)
-SHA256           : 840a106d54fe479c255ecb98d51cee192a9044c3d0411fc1535f9ff0b8abbb82
-LC_UUID          : E2342A1C-F9CA-3582-BF21-B304130B64EC (equal in the stripped and the
+SHA256           : 356e384faec33a5f5b1395bc21d26ba93187392901b031a51db030c4ea024f52
+LC_UUID          : E4627347-9AC4-38F5-BFCD-67FC4BBEA87F (equal in the stripped and the
                    unstripped file)
 Unstripped       : 5654984 bytes -> unstripped/osx-x64/libcodebrix_wgpu.dylib (committed)
-                   sha256 b18c44b335c0322f6d2c1288f7a69d13b424fb885469178fc7b22655308a1295
+                   sha256 3d3090433773a4f3e0b78e775b931677b39e0882ff36f86f7e38073362834a30
 Exports          : exactly the 257 functions of specs/expected-exports.txt
 Dependencies     : as osx-arm64 (libSystem, libobjc, libiconv, QuartzCore, Metal,
                    Foundation, CoreFoundation)
@@ -912,3 +947,6 @@ Smoke test       : PASSED on the build host under Rosetta 2 (88 checks, 0 failed
 Managed proof    : NOT RUN - this Mac has only the arm64 .NET SDK, which cannot load an
                    x86_64 dylib. An x64 .NET 10 SDK under Rosetta 2, or an Intel Mac, would
                    give the equivalent of the osx-arm64 line.
+Replaces         : the 2026-10-27 02:04 UTC build with patches 0001-0013 (sha256
+                   840a106d54fe...bb82, LC_UUID E2342A1C-F9CA-3582-BF21-B304130B64EC;
+                   same size)
