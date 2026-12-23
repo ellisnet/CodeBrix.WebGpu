@@ -264,9 +264,9 @@ NEEDED           : libandroid.so libc.so libdl.so libm.so
 Layout check     : layout-check.c static asserts (v4 structs, incl. the two pipeline-cache
                    structs) passed
 Reproducible     : YES (a second build into a fresh target folder byte-identical)
-Device smoke test: NOT RUN for this build. Run it before
-                   publishing: DEVICE_ARM64 / DEVICE_X64 of android/build.sh. The
-                   last build run on real devices was 0001-0013: passed, 99 checks
+Device smoke test: PASSED 2026-12-23 00:23:37 UTC on Samsung SM-X700, arm64-v8a,
+                   Android 16, Adreno 730, Vulkan: 99 checks, 0 failed.
+                   Run over adb after the build, on the adopted file (same sha256)
 
 ================================================================================
 android-x64                                                       BUILT + PASSED
@@ -285,9 +285,9 @@ PT_LOAD align    : 0x4000 x4 (16 KB page-size ready)
 NEEDED           : libandroid.so libc.so libdl.so libm.so
 Layout check     : layout-check.c static asserts (v4 structs) passed
 Reproducible     : YES (a second build into a fresh target folder byte-identical)
-Device smoke test: NOT RUN for this build. Run it before
-                   publishing: DEVICE_ARM64 / DEVICE_X64 of android/build.sh. The
-                   last build run on real devices was 0001-0013: passed, 99 checks
+Device smoke test: PASSED 2026-12-23 00:23:37 UTC on HP Laptop 15-dy2xxx, x86_64,
+                   Android 13, Intel Xe Graphics TGL GT2, Vulkan: 99 checks, 0 failed.
+                   Run over adb after the build, on the adopted file (same sha256)
 
 Windows (the two win-* entries)
 --------------------------------------------------------------------------------
