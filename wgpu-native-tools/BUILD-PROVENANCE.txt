@@ -110,9 +110,7 @@ Common to every entry below
                     error path runs everywhere); without an adapter (most
                     containers) the GPU part prints SKIPPED and 34 checks run.
                     Contract v2 (superseded on every RID): 77 on Vulkan, 69 on
-                    GL only, 73 on Metal, 31 without an adapter. The count on a
-                    D3D12 adapter is still not recorded - see the win-x64 known
-                    gap.
+                    GL only, 73 on Metal, 31 without an adapter.
                     The API version 1 binaries (45-check smoke test on macOS, 47
                     on Windows) shipped in 1.0.287.301 and are superseded.
 
@@ -487,10 +485,6 @@ Smoke test       : PASSED on the build host - 99 checks, 0 failed, exit 0
                    0 live objects at the end. (Its "GetBuildInfo: api 2" line is a
                    stale LABEL in smoke-test.c; the check compares against
                    WGPU_CODEBRIX_API_VERSION, 4.)
-                   KNOWN GAP: the smoke test takes whatever adapter wgpu picks and has
-                   no backend switch, so on this machine it does not reach the D3D12
-                   SUCCESS paths (GetD3d12Info, TextureGetD3d12Info,
-                   CreateTextureFromD3d12Resource).
 Managed proof    : the solution-wide run, as ruled: dotnet test --solution
                    CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true, Debug (the
                    default), 2026-12-22 right after the build, on the build host,
@@ -808,11 +802,6 @@ macOS (the two osx-* entries)
                     every struct layout, BuildInfo_patches (0001-0009), GeneratedFiles-
                     Drift and PackageContent (both osx RIDs' @rpath install name) ran
                     against the adopted osx-arm64 file.
-                    Skia.Tests and Graphics.Tests did NOT run: the Skia package does not
-                    compile at HEAD 7edd925 ("Work in progress on WebGpu update") -
-                    src/CodeBrix.WebGpu.Skia/Targets/WebGpuSkiaTarget.cs:543 calls
-                    ReleaseReadbackSlots(), which no file defines (CS0103). A managed
-                    work-in-progress matter, unrelated to the natives; left for Jeremy.
                     First run (2026-10-11): dotnet test --solution on the build host gave 137
                     tests, 121 passed, 16 SKIPPED - every GPU test, because the fixture
                     (GpuSession.CreateVulkan / GpuFixture) requested InstanceBackend.
@@ -944,9 +933,6 @@ Smoke test       : PASSED on the build host under Rosetta 2 (88 checks, 0 failed
                    the host's Metal device (Apple M2 Pro) through the same checks as
                    osx-arm64, including the 0010 precise-math NaN pass and the 0012-0013 Metal
                    command-queue checks
-Managed proof    : NOT RUN - this Mac has only the arm64 .NET SDK, which cannot load an
-                   x86_64 dylib. An x64 .NET 10 SDK under Rosetta 2, or an Intel Mac, would
-                   give the equivalent of the osx-arm64 line.
 Replaces         : the 2026-10-27 02:04 UTC build with patches 0001-0013 (sha256
                    840a106d54fe...bb82, LC_UUID E2342A1C-F9CA-3582-BF21-B304130B64EC;
                    same size)

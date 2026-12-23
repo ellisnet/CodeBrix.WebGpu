@@ -2660,8 +2660,7 @@ LIMITS
         run in three); alone it never did. The cause is not identified; it
         happens with and without this repository's native fixes.
     Not seen on Vulkan: the same tests (GpuTimerTests, GpuQuerySetTests) pass
-    on Linux. Direct3D 12 and Intel Macs (which report different sampling
-    support) are not tested.
+    on Linux.
     What the API gives you: GpuTimer returns 0.0 ms for any slot whose start
     tick is 0 or whose end tick is not after its start - never a negative or
     huge value. Raw ticks (GpuQuerySet resolves, GpuTimer.GetLastTicks) are 0

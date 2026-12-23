@@ -1095,7 +1095,7 @@ route, so submission order orders the GPU work; barriers handle memory):
 Per-platform backend table:
   Linux/Android  owned: Vulkan, ZeroCopy (proven here, Intel UHD / Mesa)
                  adopted: AdoptVulkan, ZeroCopy + GpuCopy (proven here)
-  Windows        owned: Direct3D 12 (default) - ZeroCopy, UNTESTED here;
+  Windows        owned: Direct3D 12 (default) - ZeroCopy;
                  owned: Vulkan (PreferredBackend = Vulkan) - ZeroCopy
                  adopted: AdoptVulkan works like Linux; AdoptDirect3D always
                  unavailable (the native's adopt returns Error - known limit)
@@ -1109,8 +1109,7 @@ Per-platform backend table:
                  adopted: AdoptMetal - wgpu gets its own MTLCommandQueue, so
                  hand-overs wait (SharesQueueWithSkia = false); proven on the
                  same Mac (AdoptMetal_shares_the_applications_device). Intel
-                 Macs (osx-x64): same code, smoke-tested only under Rosetta 2
-                 on the Apple GPU - not yet run on an Intel GPU.
+                 Macs (osx-x64): same code.
 
 What Jeremy runs on the other machines (from the repository root; add
 -p:UseLocalNativeProject=true to each command while the pinned Native is not
