@@ -50,8 +50,9 @@ Common to every entry below
                     true for a NaN in the SPIR-V naga writes, so on every Vulkan device;
                     0015: Intel's Windows Vulkan driver is asked to keep NaNs). The five
                     Linux / Android entries were rebuilt that day with 0014 on the Mac
-                    Pro, the two win-* entries with 0014 and 0015 on Jeremy's x64
-                    desktop. An entry whose "Contract / fixes" line ends before 0015 is
+                    Pro and again that evening (2026-12-23 UTC) with 0015 on the Dell
+                    Precision 7770, the two win-* entries with 0014 and 0015 on
+                    Jeremy's x64 desktop. An entry whose "Contract / fixes" line ends before 0015 is
                     older: with such a library the Native test
                     BuildInfo_patches_are_the_patches_folder_in_apply_order fails.
                     0015 changes what the engine does on Windows only; in the Linux,
@@ -140,9 +141,10 @@ Linux (the three linux-* entries)
                     Only the gate runs under qemu. (Native-under-qemu fallback: not
                     needed, not built; Containerfile.aarch64 / .riscv64 are not part
                     of this route - see README.txt.)
-  Build host      : a Mac Pro (Xeon E5-1650 v2), LMDE 7, x86_64, podman 5.4.2; 2026-12-22 UTC.
-                    Before: Dell Precision 7770, LMDE 7, podman 5.4.2; 2026-10-17 UTC (v2
-                    round) and 2026-10-26 UTC (v4 round)
+  Build host      : Dell Precision 7770, LMDE 7, x86_64, podman 5.4.2; 2026-12-23 UTC.
+                    Before: a Mac Pro (Xeon E5-1650 v2), LMDE 7, podman 5.4.2; 2026-12-22
+                    UTC (patches 0001-0014); the Dell; 2026-10-17 UTC (v2 round) and
+                    2026-10-26 UTC (v4 round)
   Compiler        : rustc 1.93.1 on all five built RIDs (readelf -p .comment of each
                     unstripped twin says "rustc version 1.93.1").
   Reproducibility : all three: the RustTools.Docker build and the --network none
@@ -160,40 +162,38 @@ Linux (the three linux-* entries)
 ================================================================================
 linux-x64                                                         BUILT + PASSED
 ================================================================================
-Compiled         : 2026-12-22 19:49:40 UTC (300 s, --network none, native x86_64)
-Contract / fixes : API version 4; patches 0001-0014; 257 exports (== specs/expected-exports.txt)
+Compiled         : 2026-12-23 00:10:41 UTC (76 s, --network none, native x86_64)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : bae612c82571940c27dde9322b7e64df9e39434c
-Size (stripped)  : 6182440 bytes
-Size (unstripped): 24018800 bytes (zlib-compressed DWARF) -> unstripped/linux-x64/
-SHA256           : 7c2ddbe502fcdf77950ca8bc060e56daaeec7ab136a55e45487c1baa56935472
-SHA256 unstripped: 80a9a9f7bbed1cb723275632afe002b9762d45ab4cf857f1402ae295a2f749ee
+Build-id         : 06d263e4ee889c7e6a96cca1076406de54a93dcf
+Size (stripped)  : 6184280 bytes
+Size (unstripped): 24029192 bytes (zlib-compressed DWARF) -> unstripped/linux-x64/
+SHA256           : b177722c90525ce84d825f9d32e93451c8259b8bc35474fb8e2df147b8bd8ab7
+SHA256 unstripped: f0731f50a6407c6805ea8f922b202274d756819fbb6dd97ab71a31fc24cb8cfe
 glibc floor      : 2.28 (allowed <= 2.28)
 Dynamic deps     : ld-linux-x86-64.so.2 libc.so.6 libdl.so.2 libgcc_s.so.1 libm.so.6 libpthread.so.0
 Reproducible     : YES (RustTools.Docker twin byte-identical)
 Warnings         : 0
 Smoke test       : PASSED in the gate container (35 checks; GPU part SKIPPED - the
                    AlmaLinux 8 image has no GPU driver) AND on the build host (99 checks,
-                   0 failed: AMD FirePro D500, RADV, Mesa 25.0.7). The build script's own
-                   host run used Mesa's software renderer (lavapipe) to leave the cards
-                   free and stopped there on one check: lavapipe's pipeline cache does not
-                   grow, with the library shipped before as well. The run on the card and
-                   the adoption were then done by hand, with the script's steps
-Managed proof    : 2026-12-22, Release: CodeBrix.WebGpu.Native.Tests, 167 tests, 165 passed,
-                   0 failed, 2 skipped (macOS only). NanComparisonTests fails with the
-                   library shipped before and passes with this one (AMD FirePro D500)
+                   0 failed: Intel UHD Graphics 770, Mesa 25.0.7, Vulkan)
+Managed proof    : 2026-12-22, Debug, local-native mode, the same machine: 1269 tests, 0
+                   failed - Native 173 (2 skipped: macOS only), Skia 90 (9 skipped),
+                   Graphics 908 (22 skipped), BindingGenerator 98. NanComparisonTests
+                   passes on this Intel GPU, with the build before (0001-0014) as well:
+                   Mesa keeps NaNs in comparisons, so 0015 has nothing to do on Linux
 
 ================================================================================
 linux-arm64                                                       BUILT + PASSED
 ================================================================================
-Compiled         : 2026-12-22 20:00:31 UTC (276 s, --network none, CROSS from x86_64)
-Contract / fixes : API version 4; patches 0001-0014; 257 exports (== specs/expected-exports.txt)
+Compiled         : 2026-12-23 00:13:35 UTC (74 s, --network none, CROSS from x86_64)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : d5ca75b3d55af955d39d7b67d6bf0e913cbe1c89
-Size (stripped)  : 5459632 bytes
-Size (unstripped): 23925952 bytes -> unstripped/linux-arm64/
-SHA256           : a864def45e09c24ae93c9d925eaab5686ece048adc18b4b15395d74919344f2d
-SHA256 unstripped: 6da0206690af716ee9a0b0904bed311cfb7f84b841572e8573d8e45eeda9dcf5
+Build-id         : a1f6c90b78230b631f4d5e54033936607db329d7
+Size (stripped)  : 5460768 bytes
+Size (unstripped): 23934888 bytes -> unstripped/linux-arm64/
+SHA256           : d9572fee10f5d7ed28e534ad6eeb06915d03cc13a654479c37e451411449473c
+SHA256 unstripped: 32ffc29892ba2ba95bebd102f44cfe8aa8422911b3fae3858931945f91897211
 glibc floor      : 2.28 (allowed <= 2.28)
 Dynamic deps     : libc.so.6 libdl.so.2 libgcc_s.so.1 libm.so.6 libpthread.so.0
 Reproducible     : YES (RustTools.Docker twin byte-identical)
@@ -204,14 +204,14 @@ Smoke test       : PASSED in manylinux_2_28_aarch64 under qemu-aarch64 (35 check
 ================================================================================
 linux-riscv64                                                     BUILT + PASSED
 ================================================================================
-Compiled         : 2026-12-22 20:12:14 UTC (263 s, --network none, CROSS from x86_64)
-Contract / fixes : API version 4; patches 0001-0014; 257 exports (== specs/expected-exports.txt)
+Compiled         : 2026-12-23 00:16:51 UTC (66 s, --network none, CROSS from x86_64)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : 7049b1277a52eb871c22c97ed8e22dd6a9ac220c
-Size (stripped)  : 5451200 bytes
-Size (unstripped): 24036776 bytes -> unstripped/linux-riscv64/
-SHA256           : 9cb9982af2a2c6b9819704d935d3b1481714aa76096cd8a4b9bdb45d2e9eb09d
-SHA256 unstripped: 4c558c6e143df9c39e2ae51f2955e26fc9db52a109e163b01e061e44c54756f7
+Build-id         : 06b6c7f1a9d06f0b1915e6455cc68b497a10fe7f
+Size (stripped)  : 5452304 bytes
+Size (unstripped): 24041576 bytes -> unstripped/linux-riscv64/
+SHA256           : b034df44eaba151bf8ce5ef26292818cd61294da71234a06f673d2b4a5c1bda8
+SHA256 unstripped: 98bc52233bb97c908b88838caf891f386425cad54c4d3a1f5668cd5053c7362a
 glibc floor      : 2.34 (allowed <= 2.39)
 Dynamic deps     : ld-linux-riscv64-lp64d.so.1 libc.so.6 libgcc_s.so.1 libm.so.6
 Reproducible     : YES (RustTools.Docker twin byte-identical)
@@ -247,45 +247,45 @@ Android (the two android-* entries)
 ================================================================================
 android-arm64                                                     BUILT + PASSED
 ================================================================================
-Built            : 2026-12-22 19:49:27 UTC (android/build.sh, rustc 1.93.1,
+Built            : 2026-12-23 00:11:48 UTC (android/build.sh, rustc 1.93.1,
                    NDK 30.0.16248370)
-Contract / fixes : API version 4; patches 0001-0014; 257 exports (== specs/expected-exports.txt)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
 ABI / API        : arm64-v8a / 33
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : 5311c8c01b5cfffa54c2a82b50446fa20f030c09
-Size (stripped)  : 5323896 bytes
-Size (unstripped): 23569680 bytes -> unstripped/android-arm64/
-SHA256           : 8eea941d61a13c52b16c33907f09ae4a862d21dc498a28d696233aaa4a4c0d0b
-SHA256 unstripped: 2fd549c07bb4b3d82197c7a4839a9a328a0d5fcc1ac59a8012a53bef042b8464
+Build-id         : 4fcad57a97d3b247d0309236d7aa4fa7e7b6a67c
+Size (stripped)  : 5324728 bytes
+Size (unstripped): 23575368 bytes -> unstripped/android-arm64/
+SHA256           : 12a149c2aae7f67e6ff569a37a0dd2fe6fa6b8e12644eb08366591ddc57a74e8
+SHA256 unstripped: 5725088e2914f3c183a6498f1d63999c612e52496b425c05bb745c412bb2263d
 PT_LOAD align    : 0x4000 x4 (16 KB page-size ready)
 NEEDED           : libandroid.so libc.so libdl.so libm.so
 Layout check     : layout-check.c static asserts (v4 structs, incl. the two pipeline-cache
                    structs) passed
 Reproducible     : YES (a second build into a fresh target folder byte-identical)
-Device smoke test: NOT RUN for this build (no device at the build host). Run it before
+Device smoke test: NOT RUN for this build. Run it before
                    publishing: DEVICE_ARM64 / DEVICE_X64 of android/build.sh. The
-                   build before it (0001-0013) passed on real devices, 99 checks
+                   last build run on real devices was 0001-0013: passed, 99 checks
 
 ================================================================================
 android-x64                                                       BUILT + PASSED
 ================================================================================
-Built            : 2026-12-22 19:54:56 UTC (android/build.sh, rustc 1.93.1,
+Built            : 2026-12-23 00:14:21 UTC (android/build.sh, rustc 1.93.1,
                    NDK 30.0.16248370)
-Contract / fixes : API version 4; patches 0001-0014; 257 exports (== specs/expected-exports.txt)
+Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
 ABI / API        : x86_64 / 33
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : 2429e91343e2d5d08bd05068e09dc697b9ec5ba3
-Size (stripped)  : 6024488 bytes
-Size (unstripped): 23564144 bytes -> unstripped/android-x64/
-SHA256           : 670017b28d167a6dff212887bc5e1dfbf4c39d417986c97d895826f390039d53
-SHA256 unstripped: b2e40894354446e74530b7211d719da698334fc7139806abaec9fcef3be42d78
+Build-id         : 0c23ecd2f432a8ce92d0c4f78952d99443a8adb5
+Size (stripped)  : 6025992 bytes
+Size (unstripped): 23571000 bytes -> unstripped/android-x64/
+SHA256           : eb9de189b8818ba656f8c9c834cb26fb3a6d6fbb2e21524bee13313059dcaa12
+SHA256 unstripped: 13cd831497966d65e826b547123b879a8dd11140b2a81401ce75d96e7096b46b
 PT_LOAD align    : 0x4000 x4 (16 KB page-size ready)
 NEEDED           : libandroid.so libc.so libdl.so libm.so
 Layout check     : layout-check.c static asserts (v4 structs) passed
 Reproducible     : YES (a second build into a fresh target folder byte-identical)
-Device smoke test: NOT RUN for this build (no device at the build host). Run it before
+Device smoke test: NOT RUN for this build. Run it before
                    publishing: DEVICE_ARM64 / DEVICE_X64 of android/build.sh. The
-                   build before it (0001-0013) passed on real devices, 99 checks
+                   last build run on real devices was 0001-0013: passed, 99 checks
 
 Windows (the two win-* entries)
 --------------------------------------------------------------------------------

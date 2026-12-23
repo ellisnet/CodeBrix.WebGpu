@@ -178,8 +178,8 @@ change either: both RIDs built with 0 warnings and were byte-identical twice,
 win-x64 passed the 99-check smoke test on Vulkan (the first measurement of
 that count) and the whole solution's managed tests, and both were adopted.
 All nine RIDs are built. The five Linux / Android RIDs were rebuilt on 2026-12-22
-with patches 0001-0014, and the two Windows RIDs the same day with patches
-0001-0015 (the fourth Windows round had 0001-0014 and was the first with every
+with patches 0001-0014 and again that evening with 0001-0015, and the two Windows
+RIDs the same day with patches 0001-0015 (the fourth Windows round had 0001-0014 and was the first with every
 crate from vendor/; the fifth, hours later, added 0015; no script change, 0
 warnings, byte-identical twice, 99 smoke-test checks on Vulkan for win-x64). Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
