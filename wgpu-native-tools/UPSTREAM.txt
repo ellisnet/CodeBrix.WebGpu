@@ -28,7 +28,7 @@ wgpu-native/ is an unmodified copy of two official upstream archives:
   naga/                           naga 29.0.3 (gfx-rs) - the crates.io crate archive,
                                   unpacked unmodified (without its two git files), in a
                                   folder of its own because
-                                  patches/0014 and 0015 change it (as wgpu-hal/).
+                                  patches change it (as wgpu-hal/).
 
   vendor/                         every other crate the build compiles: the crates.io
                                   packages of codebrix-wgpu/Cargo.lock, one
@@ -165,8 +165,40 @@ applied to a scratch copy by every script (see patches/README.txt):
        patch of naga/ (CodeBrix; 2026-12-22)
   0015 shaders on Intel's Windows Vulkan driver declare SignedZeroInfNanPreserve, so
        that NaNs exist there - naga/ and wgpu-hal/ (CodeBrix; 2026-12-22)
-The same holds for wgpu-hal/ and naga/: nothing in them is ever edited; patches/0010,
-0012, 0014 and 0015 are applied to the scratch copy.
+  0016 the default uncaptured-error and device-lost handlers log instead of ending
+       the process (CodeBrix, as all that follow; 2026-12-26)
+  0017 a device request with an unknown feature fails; CoreFeaturesAndLimits
+  0018 wgpuQuerySetDestroy followed by wgpuQuerySetRelease
+  0019 SetLabel, futures, external textures: nothing or a failure, not an abort
+  0020 a device's adapter info, instance features, WGSL language features; NULL from
+       wgpuCreateInstance for timed waits
+  0021 map state, mapped-range copies, NULL for a refused mapped range
+  0022 asynchronous pipeline creation (completed inside the call)
+  0023 compilation info; failed SPIR-V / GLSL modules can be used safely
+  0024 a failed submission is a device error; unsubmitted command buffers are freed
+  0025 WGPUInstanceExtras.budgetForDeviceLoss is read
+  0026 render bundle encoders keep what they record; a failed finish is a device error
+  0027 the device-lost callback runs once, for every loss (2026-12-27, as all that follow)
+  0028 surfaces that fail return NULL, an error status or a device error
+  0029 surfaces the Vulkan driver refuses, and a second device for a surface - wgpu-hal/
+  0030 an impossible render bundle encoder is a device error
+  0031 sizes and counts of 0 and other values of a zeroed descriptor
+  0032 single-sampled colour targets can be input attachments - wgpu-hal/ (2026-12-27, as
+       all that follow)
+  0033 `enable subgroups;` and the subgroup_uniformity diagnostic - naga/, as 0034 to 0037
+  0034 subgroupElect
+  0035 the types and the range of subgroup invocation ids, deltas and masks
+  0036 subgroup ids in workgroups of any shape; counted in HLSL (also one list in wgpu-native)
+  0037 bitwise subgroup operations on i32 in HLSL, 64-invocation ballots in MSL
+  0038 subgroup operations on f16 and 64-bit integers in Vulkan - wgpu-hal/
+  0039 WebGPU's standard feature `subgroups`
+  0040 WGPUDx12Compiler_Dxc without a path
+  0041 a map pending when its device is destroyed or lost is aborted
+  0042 a render bundle finished after the last release of its device
+  0043 a VkImage an application was given survives the loss of the device - wgpu-hal/ (and
+       wgpu-native)
+The same holds for wgpu-hal/ and naga/: nothing in them is ever edited; the patches that change
+them are applied to the scratch copy.
 
 COMMITTING wgpu-native/: wgpu-native/.gitignore and
 wgpu-native/ffi/webgpu-headers/.gitignore are part of the archives; a nested

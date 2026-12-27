@@ -29,7 +29,7 @@ internal sealed class SourceDevice : IDisposable
             return;
         }
 
-        Device = WgpuRequests.RequestDevice(Instance, Adapter, IntPtr.Zero, out string deviceMessage);
+        Device = WgpuRequests.RequestDevice(Instance, Adapter, 0, out string deviceMessage);
         if (Device.IsNull)
         {
             SkipReason = "No " + backendType + " device (" + deviceMessage + ").";

@@ -20,7 +20,7 @@ public sealed unsafe partial class GraphicsContext
     /// <param name="usage">The usages.</param>
     /// <param name="label">A label, or null.</param>
     /// <returns>The mapped buffer.</returns>
-    /// <exception cref="GraphicsException">WebGPU rejected the buffer.</exception>
+    /// <exception cref="GraphicsException">WebGPU rejected the buffer, or the device is lost.</exception>
     public GpuBuffer CreateMappedBuffer(ulong size, BufferUsage usage, string label = null)
     {
         ThrowIfDisposed();
@@ -39,7 +39,16 @@ public sealed unsafe partial class GraphicsContext
         }
 
         GpuBuffer buffer = new GpuBuffer(this, handle, size, usage, label);
-        buffer.MarkMappedAtCreation();
+        try
+        {
+            buffer.MarkMappedAtCreation();
+        }
+        catch
+        {
+            buffer.Dispose();
+            throw;
+        }
+
         return buffer;
     }
 
@@ -52,12 +61,22 @@ public sealed unsafe partial class GraphicsContext
     /// <param name="usage">The usages.</param>
     /// <param name="label">A label, or null.</param>
     /// <returns>The buffer (unmapped).</returns>
+    /// <exception cref="GraphicsException">WebGPU rejected the buffer, or the device is lost.</exception>
     public GpuBuffer CreateInitializedBuffer<T>(ReadOnlySpan<T> data, BufferUsage usage, string label = null)
         where T : unmanaged
     {
         ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(data);
         GpuBuffer buffer = CreateMappedBuffer((ulong)Math.Max(1, bytes.Length), usage, label);
-        bytes.CopyTo(buffer.GetMappedRange(0));
+        try
+        {
+            bytes.CopyTo(buffer.GetMappedRange(0));
+        }
+        catch
+        {
+            buffer.Dispose();
+            throw;
+        }
+
         buffer.Unmap();
         return buffer;
     }

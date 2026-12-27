@@ -162,10 +162,17 @@ class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
   bool IsLost; string LostReason   the device was reported lost (owned: its
                                device-lost callback; adopted: a fault listener;
                                both: a read-back poll that saw it). Dispose
-                               targets + device and create a new one
+                               targets + device and create a new one (LIMITS,
+                               AFTER A DEVICE LOSS)
   void Dispose()               disposes the owned GRContext, then the WebGPU
                                objects; every handle (Instance included) is
                                null afterwards. Dispose targets FIRST.
+                               Releases the queue, device, adapter and
+                               instance, in this order. Unless somebody else
+                               holds a reference (DeviceAddRef, a
+                               GraphicsContext that wraps it), this DESTROYS
+                               the WebGPU device - see LIMITS, AFTER DISPOSE.
+                               IsLost stays false: it is not a loss
 
 class WebGpuSkiaTargetOptions
   TextureFormat Format         Undefined = follow the surface (BGRA8Unorm for a
@@ -215,16 +222,22 @@ class WebGpuSkiaTarget : IDisposable, IWebGpuTextureTarget
                                not counted)
   long ReadbackCount           GPU-to-CPU transfers this target performed
   bool IsInWebGpuPass
-  string LastError             last non-fatal problem (failed map, rejected
-                               pass's validation message), or null
+  string LastError             last non-fatal problem (failed map, device lost
+                               during a read, rejected pass's validation
+                               message), or null
   CommandEncoder BeginWebGpuPass()
   void EndWebGpuPass()         finishes the encoder inside a validation error
                                scope; invalid commands -> NOTHING submitted or
                                drawn, the pass is closed, the target stays
                                usable (Skia may draw, the next pass works) and
-                               WebGpuSkiaValidationException is thrown
+                               WebGpuSkiaValidationException is thrown.
+                               Readback tier: pixels that could not be read
+                               back (failed map, lost device) -> nothing drawn,
+                               no exception, LastError says why
   bool ReadPixels(Span<byte> destination)   tight rows, Format byte order;
-                               blocks until the GPU is done
+                               blocks until the GPU is done. false + LastError
+                               (destination untouched) when the map failed or
+                               the device was lost meanwhile
   bool ReadPixels(Span<byte> destination, int destinationRowBytes)
                                the same into rows of your stride (>= Width*4);
                                the bytes between rows are left untouched
@@ -518,8 +531,10 @@ ends the earlier read-back later.
   * EndReadPixels waits for exactly that read-back's submission with the
     bounded, non-fatal native poll (wgpuCodebrixDevicePoll). With a timeout:
     false + LastError when it passes, and the read-back stays pending (End it
-    again or cancel it). A lost device or failed map -> false + LastError,
-    the slot is freed (IsLost tells a device loss).
+    again or cancel it). A lost or destroyed device or a failed map -> false +
+    LastError, destination untouched, the slot is freed (IsLost tells a device
+    loss): a read-back still pending is aborted, and one whose map had completed,
+    so that IsReadbackReady returned true, has lost its memory.
   * Dispose cancels pending read-backs safely (a map still in flight is
     aborted before its buffer is released).
   * ReadbackCount counts each read-back ended with its pixels copied out.
@@ -541,7 +556,7 @@ without either package referencing the other:
     HasUncapturedErrorHandler          true for the OWNED route (errors go to
                                        TakeUncapturedErrors); false for an
                                        ADOPTED device (uncaptured errors are
-                                       fatal) and when unavailable
+                                       only logged) and when unavailable
   WebGpuSkiaTarget : IWebGpuTextureTarget
     Texture, TextureView, Format, Width, Height, Usage   as above
     SampleCount                        always 1
@@ -566,8 +581,10 @@ package; install it only if you want its API):
   }
   target.Surface.Canvas.DrawText(...);   // SkiaSharp on the same pixels
 
-The consumer takes its own references on the handles, so it may be disposed
-before or after the device and target. A target of another size is a new
+The consumer takes its own references on the handles, the device's included,
+so it may be disposed before or after the device and target. (A consumer you
+write yourself must call DeviceAddRef too: a reference of the queue or the
+texture alone does not keep the device alive.) A target of another size is a new
 target with new handles.
 
 
@@ -590,7 +607,7 @@ linking rules per operating system). The Skia types plug straight in:
 Every rule of THE FRAME PROTOCOL applies to the module's commands (record
 only into the pass encoder, close its own passes, never finish or submit;
 one thread). Flags carries FlagUncapturedErrorHandler for the OWNED route
-only: on an ADOPTED device a module's uncaptured error ends the process.
+only: on an ADOPTED device a module's uncaptured error is only logged.
 
 
 PER-PLATFORM BACKENDS
@@ -634,16 +651,39 @@ LIMITS
     optional features are performance extras).
   * Formats: RGBA8Unorm and BGRA8Unorm (premultiplied alpha), one mip level,
     one sample.
-  * The WebGPU engine ends the process when invalid work is SUBMITTED. The
-    library checks first: every texture/view/buffer it creates is created in
-    a validation error scope (a rejected one makes the target Unavailable with
-    WebGPU's message; nothing is submitted), and EndWebGpuPass finishes the
+  * Invalid work is not submitted. The library checks first: every
+    texture/view/buffer it creates is created in a validation error scope (a
+    rejected one makes the target Unavailable with WebGPU's message; nothing is submitted), and EndWebGpuPass finishes the
     pass's encoder in an error scope and throws WebGpuSkiaValidationException
     instead of submitting. This holds for adopted devices too, which have no
     uncaptured-error handler. The check costs one error-scope push/pop per
-    pass (no GPU wait). Still fatal: work you submit YOURSELF (another
-    encoder, QueueSubmit) and uncaptured errors on an ADOPTED device outside
-    the library's calls.
+    pass (no GPU wait). Errors of work you submit YOURSELF (another
+    encoder, QueueSubmit) go to your error scopes or TakeUncapturedErrors;
+    on an ADOPTED device outside a scope they are only logged.
+  * AFTER A DEVICE LOSS (IsLost). The textures and buffers of a lost or destroyed
+    device do not work any more, those behind ZeroCopy surfaces included. Reads
+    return false / null, the next pass throws WebGpuSkiaValidationException,
+    and disposing targets and device is safe. SkiaSharp drawing that was not
+    submitted yet is dropped: the library abandons its OWN GrContext at the next
+    pass, read or Dispose, and later calls on it do nothing. Dispose the
+    targets and your own surfaces, then the device, and create new ones. On the
+    ADOPTED route the application's context goes on working and is never
+    abandoned; disposing a target submits what the context still holds for it, as
+    always.
+  * AFTER DISPOSE. Releasing the last reference of a WebGPU device destroys
+    it. After WebGpuSkiaDevice.Dispose:
+      - a Device handle you copied from it must not be passed to any function,
+        unless you called WebGpu.DeviceAddRef on it before. With that
+        reference it keeps working until your own DeviceRelease, but
+        TakeUncapturedErrors gets nothing any more: use error scopes;
+      - without one, a queue, buffer or texture you still hold does nothing
+        any more; the engine's log says "Parent device is lost". Release raw
+        objects you created on the device before you dispose it; releasing
+        them later is safe and still needed;
+      - an ADOPTED device of the application, its GRContext and its images are
+        untouched. Dispose the WebGpuSkiaDevice, and release your own WebGPU
+        objects, before you destroy the native device.
+    The full rules are in the guide of CodeBrix.WebGpu.Native, DEVICE LIFETIME.
 
 
 COMMON PITFALLS TO AVOID
@@ -651,9 +691,12 @@ COMMON PITFALLS TO AVOID
 
   * Disposing gpu.GrContext yourself - the device owns it (owned route).
   * Releasing target.Texture / TextureView or the device's handles - owned.
+  * Using a Device, Queue, buffer or texture after WebGpuSkiaDevice.Dispose
+    without an own DeviceAddRef: the device is destroyed (LIMITS, AFTER
+    DISPOSE).
   * Submitting your own command buffer that writes target.Texture instead of
-    recording into the encoder from BeginWebGpuPass (it is not validated -
-    an invalid one ends the process).
+    recording into the encoder from BeginWebGpuPass (the target does
+    not check it: an invalid one does not run).
   * Ignoring WebGpuSkiaValidationException from EndWebGpuPass: the frame was
     NOT rendered (the surface keeps its previous pixels); fix the commands.
   * ExtraUsage = StorageBinding with Format = BGRA8Unorm: unavailable unless
@@ -732,7 +775,8 @@ QUICK REFERENCE CARD
   Count         target.ReadbackCount, target.FrameCount
   Errors        gpu.TakeUncapturedErrors(); EndWebGpuPass throws
                 WebGpuSkiaValidationException (nothing submitted)
-  Order         dispose targets, then the device
+  Order         dispose targets, release raw objects, then the device
+                (its last reference destroys the WebGPU device)
 
 
 ================================================================================

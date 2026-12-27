@@ -297,6 +297,36 @@ public class WaterRenderingTests : IClassFixture<GraphicsGpuFixture>
         MeanLuma(shadowed, 2f, 3.5f, 1.5f, 3.5f).Should().BeApproximately(MeanLuma(unshadowed, 2f, 3.5f, 1.5f, 3.5f), 0.01 * MeanLuma(unshadowed, 2f, 3.5f, 1.5f, 3.5f));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void water_that_receives_no_shadow_binds_one_layer_of_the_suns_map(int cascades)
+    {
+        //Arrange - without the shadow the water is drawn in its one-map form, which binds the layer SunShadowMap.View shows:
+        // with cascades the last one, a layer other than the first
+        gpu.RequireDevice();
+        using WaterRenderer water = gpu.Context.CreateWaterRenderer();
+        WaterSurface surface = Plain();
+        surface.Look.Caustics = new WaterCaustics { Strength = 3f, Focus = 0f };
+        surface.Look.ReceivesShadows = false;
+        SceneLighting Lit()
+        {
+            SceneLighting lighting = Lighting(true);
+            if (cascades > 1) lighting.SunShadows.WithCascades(cascades, 40f);
+            return lighting;
+        }
+
+        Setup Scene(bool passShadow) => new Setup { Renderer = water, Lighting = Lit(), GroundReceivesShadows = false, Ball = new Vector3(-1.5f, 1.5f, 0f), Surface = surface, PassSunShadow = passShadow, Time = 1.0 };
+
+        //Act - each render checks that WebGPU reported no error
+        float[] without = Render(Scene(false));
+        float[] with = Render(Scene(true));
+
+        //Assert - the same picture, and no cascaded variant made
+        with.Should().Equal(without);
+        water.PipelineCount.Should().Be(2);
+    }
+
     [Fact]
     public void a_local_light_adds_a_highlight()
     {

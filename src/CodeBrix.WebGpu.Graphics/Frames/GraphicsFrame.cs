@@ -20,6 +20,7 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
     private RenderPass openRenderPass;
     private ComputePass openComputePass;
     private List<GraphicsResource> transientResources;
+    private List<(GpuQuerySet Set, uint Query)> firstQueries;
 
     /// <summary>Creates a frame on a shared texture target's pass encoder.</summary>
     /// <param name="context">The context.</param>
@@ -188,7 +189,9 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
         if (!timestamps.IsEmpty)
         {
             timestamps.QuerySet.ThrowIfDisposed();
-            writes = new PassTimestampWrites { QuerySet = timestamps.QuerySet.Handle, BeginningOfPassWriteIndex = timestamps.BeginningIndex, EndOfPassWriteIndex = timestamps.EndIndex };
+            writes = new PassTimestampWrites { QuerySet = timestamps.QuerySet.NativeHandle, BeginningOfPassWriteIndex = timestamps.BeginningIndex, EndOfPassWriteIndex = timestamps.EndIndex };
+            RecordQuery(timestamps.QuerySet, timestamps.BeginningIndex);
+            RecordQuery(timestamps.QuerySet, timestamps.EndIndex);
         }
 
         options.OcclusionQuerySet?.ThrowIfDisposed();
@@ -200,11 +203,11 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
             ColorAttachmentCount = depthOnly ? 0u : 1u,
             ColorAttachments = depthOnly ? null : &color,
             DepthStencilAttachment = target.HasDepth ? &depth : null,
-            OcclusionQuerySet = options.OcclusionQuerySet == null ? QuerySet.Null : options.OcclusionQuerySet.Handle,
+            OcclusionQuerySet = options.OcclusionQuerySet == null ? QuerySet.Null : options.OcclusionQuerySet.NativeHandle,
             TimestampWrites = timestamps.IsEmpty ? null : &writes,
         };
         RenderPassEncoder encoder = Native.WebGpu.CommandEncoderBeginRenderPass(Encoder, &descriptor);
-        openRenderPass = new RenderPass(this, encoder, target);
+        openRenderPass = new RenderPass(this, encoder, target) { OcclusionQueries = options.OcclusionQuerySet };
         return openRenderPass;
     }
 
@@ -231,7 +234,9 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
         if (!timestamps.IsEmpty)
         {
             timestamps.QuerySet.ThrowIfDisposed();
-            writes = new PassTimestampWrites { QuerySet = timestamps.QuerySet.Handle, BeginningOfPassWriteIndex = timestamps.BeginningIndex, EndOfPassWriteIndex = timestamps.EndIndex };
+            writes = new PassTimestampWrites { QuerySet = timestamps.QuerySet.NativeHandle, BeginningOfPassWriteIndex = timestamps.BeginningIndex, EndOfPassWriteIndex = timestamps.EndIndex };
+            RecordQuery(timestamps.QuerySet, timestamps.BeginningIndex);
+            RecordQuery(timestamps.QuerySet, timestamps.EndIndex);
         }
 
         byte* scratch = stackalloc byte[NativeUtf8.StackBytes];
@@ -263,11 +268,10 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
     /// </summary>
     /// <exception cref="InvalidOperationException">A pass is still open, or the frame was already submitted.</exception>
     /// <exception cref="GraphicsException">
-    /// The recorded commands failed WebGPU validation (the message carries the reason). Nothing is submitted: the native
-    /// engine would end the process on an invalid submission, so the frame checks first. On a shared texture target
-    /// the target finishes and submits the commands, so the target checks them: an implementation that validates
-    /// throws its own exception from <see cref="IWebGpuTextureTarget.EndWebGpuPass" />, which propagates from here
-    /// (the frame is closed either way).
+    /// The recorded commands failed WebGPU validation (the message carries the reason). Nothing is submitted. On a
+    /// shared texture target the target finishes and submits the commands, so the target checks them: an
+    /// implementation that validates throws its own exception from <see cref="IWebGpuTextureTarget.EndWebGpuPass" />,
+    /// which propagates from here (the frame is closed either way).
     /// </exception>
     public void Submit()
     {
@@ -338,6 +342,7 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
         bool wasOpen = !IsSubmitted;
         openRenderPass?.End();
         openComputePass?.End();
+        if (wasOpen && OwnsEncoder) ForgetQueries();
         if (wasOpen && !Encoder.IsNull) Native.WebGpu.CommandEncoderRelease(Encoder);
         Encoder = CommandEncoder.Null;
         IsSubmitted = true;
@@ -361,6 +366,16 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
         transientResources.Add(resource);
     }
 
+    /// <summary>Notes that this frame writes a query, for <see cref="ResolveQuerySet" />.</summary>
+    /// <param name="set">The query set.</param>
+    /// <param name="query">The query (ignored when it is outside the set).</param>
+    internal void RecordQuery(GpuQuerySet set, uint query)
+    {
+        if (!set.Record(query)) return;
+        firstQueries ??= new List<(GpuQuerySet, uint)>();
+        firstQueries.Add((set, query));
+    }
+
     private CommandBuffer FinishEncoder(string label, out string error)
     {
         byte* scratch = stackalloc byte[NativeUtf8.StackBytes];
@@ -368,11 +383,19 @@ public sealed unsafe partial class GraphicsFrame : IDisposable
         CommandBufferDescriptor descriptor = new CommandBufferDescriptor { Label = text.View };
 
         // Pass and encoder validation errors surface here; catching them in a scope keeps an invalid command buffer
-        // away from the queue (an invalid submission ends the process in the native engine).
+        // away from the queue.
         Context.BeginGuard();
         CommandBuffer commands = Native.WebGpu.CommandEncoderFinish(Encoder, &descriptor);
         error = Context.EndGuard();
+        if (error != null) ForgetQueries();
         return commands;
+    }
+
+    private void ForgetQueries()
+    {
+        if (firstQueries == null) return;
+        foreach ((GpuQuerySet set, uint query) in firstQueries) set.Forget(query);
+        firstQueries = null;
     }
 
     private void EndTargetPass()

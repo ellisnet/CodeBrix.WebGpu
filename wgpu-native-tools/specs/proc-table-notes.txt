@@ -10,44 +10,45 @@
 # function matched by several entries takes the most severe; the generator refuses any other start):
 #   ABORTS:        not implemented by the engine - calling it ends the process      (AbortsUnimplemented)
 #   ABORTS <text>  implemented, but ends the process on the inputs/states named     (AbortsOnError)
-#   UNSUPPORTED:   safe to call, always fails (WGPUStatus_Error / NULL)             (Unsupported)
+#   UNSUPPORTED:   safe to call, always fails (WGPUStatus_Error / NULL; a function
+#                  without a result does nothing)                                  (Unsupported)
 #   NOTE:          implemented, with a caveat                                       (Implemented)
 # Functions with no entry are Implemented. The backend a function needs comes from its name (Vulkan / D3d12 /
 # Metal), not from this file.
 
-wgpuGetProcAddress                          ABORTS: not implemented by the engine (use this table instead).
-wgpuInstanceWaitAny                         ABORTS: not implemented by the engine (pump wgpuInstanceProcessEvents / wgpuDevicePoll).
-wgpuDeviceCreateComputePipelineAsync        ABORTS: not implemented by the engine (create pipelines synchronously).
-wgpuDeviceCreateRenderPipelineAsync         ABORTS: not implemented by the engine (create pipelines synchronously).
-wgpuDeviceGetAdapterInfo                    ABORTS: not implemented by the engine (use wgpuAdapterGetInfo).
-wgpuDeviceGetLostFuture                     ABORTS: not implemented by the engine.
-wgpuBufferGetMapState                       ABORTS: not implemented by the engine (track the map state yourself).
-wgpuBufferReadMappedRange                   ABORTS: not implemented by the engine (use wgpuBufferGetConstMappedRange).
-wgpuBufferWriteMappedRange                  ABORTS: not implemented by the engine (use wgpuBufferGetMappedRange).
-wgpuShaderModuleGetCompilationInfo          ABORTS: not implemented by the engine (use an error scope around shader creation).
-wgpuInstanceGetWGSLLanguageFeatures         ABORTS: not implemented by the engine.
-wgpuInstanceHasWGSLLanguageFeature          ABORTS: not implemented by the engine.
-wgpuSupportedWGSLLanguageFeaturesFreeMembers ABORTS: not implemented by the engine.
-wgpuGetInstanceFeatures                     ABORTS: not implemented by the engine.
-wgpuHasInstanceFeature                      ABORTS: not implemented by the engine.
-wgpuSupportedInstanceFeaturesFreeMembers    ABORTS: not implemented by the engine.
-wgpuTextureGetTextureBindingViewDimension   ABORTS: not implemented by the engine.
-wgpuExternalTextureAddRef                   ABORTS: not implemented by the engine.
-wgpuExternalTextureRelease                  ABORTS: not implemented by the engine.
-wgpu*SetLabel                               ABORTS: not implemented by the engine (set labels through the descriptors).
-wgpuQueueSubmit                             ABORTS on an invalid command buffer (finish inside an error scope; do not submit on error), on work using a mapped buffer or a destroyed buffer/texture.
-wgpuQueueSubmitForIndex                     ABORTS on an invalid command buffer (finish inside an error scope; do not submit on error), on work using a mapped buffer or a destroyed buffer/texture.
-wgpuRenderBundleEncoderFinish               ABORTS when the bundle's commands fail validation.
-wgpuDeviceCreateRenderBundleEncoder         ABORTS on impossible colour/depth formats or sample counts.
-wgpuBufferGetMappedRange                    ABORTS when the buffer is not mapped (for this mode) or the offset/size is misaligned (8/4) or out of range.
-wgpuBufferGetConstMappedRange               ABORTS when the buffer is not mapped (for this mode) or the offset/size is misaligned (8/4) or out of range.
+wgpuCreateInstance                          NOTE: returns NULL and logs when timed waits (timedWaitAnyMaxCount) or an instance feature the engine lacks is required.
+wgpuGetProcAddress                          NOTE: finds every function this library exports, for all backends (wgpuCodebrixGetProcStatus says which ones work); NULL for any other name.
+wgpuInstanceWaitAny                         UNSUPPORTED: always returns WGPUWaitStatus_Error: this engine has no futures (pump wgpuInstanceProcessEvents / wgpuDevicePoll).
+wgpuDeviceCreateComputePipelineAsync        NOTE: creates the pipeline and calls back before it returns, whatever the callback mode; a failure goes to the callback only. Returns the null future.
+wgpuDeviceCreateRenderPipelineAsync         NOTE: creates the pipeline and calls back before it returns, whatever the callback mode; a failure goes to the callback only. Returns the null future.
+wgpuDeviceGetLostFuture                     UNSUPPORTED: always returns the null future (id 0): this engine has no futures.
+wgpuBufferReadMappedRange                   NOTE: returns WGPUStatus_Error and logs when the buffer is not mapped or the range is misaligned (8/4) or out of range.
+wgpuBufferWriteMappedRange                  NOTE: returns WGPUStatus_Error and logs when the buffer is not mapped for writing or the range is misaligned (8/4) or out of range.
+wgpuShaderModuleGetCompilationInfo          NOTE: calls back before it returns, whatever the callback mode; reports errors only (the engine has no warnings). Returns the null future.
+wgpuTextureGetTextureBindingViewDimension   NOTE: always WGPUTextureViewDimension_Undefined, WebGPU's answer on a core device (the value exists in compatibility mode only).
+wgpuExternalTextureAddRef                   UNSUPPORTED: does nothing: this engine has no external textures.
+wgpuExternalTextureRelease                  UNSUPPORTED: does nothing: this engine has no external textures.
+wgpu*SetLabel                               UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).
+wgpuQueueSubmit                             NOTE: an invalid or already submitted command buffer, or work using a mapped buffer or a destroyed buffer/texture, goes to the device's error scopes / uncaptured-error callback; nothing of the call runs then.
+wgpuQueueSubmitForIndex                     NOTE: fails like wgpuQueueSubmit; the index returned then is one that waiting for fails until a later submission succeeds.
+wgpuRenderBundleEncoderFinish               NOTE: invalid commands go to the device's error scopes / uncaptured-error callback, and the bundle returned is invalid; so it is, with an error that is only logged, after the last release of the device.
+wgpuDeviceCreateRenderBundleEncoder         NOTE: impossible colour/depth formats or sample counts go to the device's error scopes / uncaptured-error callback; no pass accepts the bundle of the encoder returned then.
+wgpuDeviceDestroy                           NOTE: the device-lost callback runs (reason Destroyed) at the first wgpuDevicePoll / wgpuInstanceProcessEvents that finds the queue empty, or when the device is released.
+wgpuDeviceRelease                           NOTE: the last reference destroys the device: the device-lost callback runs then, with a null device, unless it has run before.
+wgpuInstanceRelease                         NOTE: the last reference cancels the device-lost callbacks of devices that still live (WGPUDeviceLostReason_CallbackCancelled): release the devices first.
+wgpuDeviceStartGraphicsDebuggerCapture      NOTE: always returns 1, with or without a graphics debugger: the engine does not say whether a capture started.
+wgpuBufferMapAsync                          NOTE: a map still pending when the device is destroyed, released for the last time or lost calls back with WGPUMapAsyncStatus_Aborted; one asked for afterwards calls back inside the call with WGPUMapAsyncStatus_Error.
+wgpuCodebrixTextureGetVulkanInfo            NOTE: the image survives a loss of the device from this call on, until the texture's last release or wgpuTextureDestroy; WGPUStatus_Error once the device is lost.
+wgpuCodebrixDeviceRemoveFaultListener       NOTE: finds the listener by its id; the device is only compared and may be NULL or released already.
+wgpuBufferGetMappedRange                    NOTE: returns NULL and logs when the buffer is not mapped or the offset/size is misaligned (8/4) or out of range; a buffer mapped for reading is accepted.
+wgpuBufferGetConstMappedRange               NOTE: returns NULL and logs when the buffer is not mapped or the offset/size is misaligned (8/4) or out of range.
 wgpuDevicePoll                              NOTE: returns false when the wait fails (a foreign submission index, a lost device); the failure goes to the device's error scopes / uncaptured-error callback.
 wgpuInstanceProcessEvents                   NOTE: a polling failure is only logged (no device's error path is reachable from the instance); use wgpuCodebrixDevicePoll for a structured result.
-wgpuInstanceCreateSurface                   ABORTS on window/display handles that do not belong together.
-wgpuSurfaceConfigure                        ABORTS on a configuration the surface's capabilities do not allow.
-wgpuSurfaceGetCurrentTexture                ABORTS on an unconfigured surface.
-wgpuQuerySetDestroy                         ABORTS together with the later wgpuQuerySetRelease (dropped twice): never call it, release the set.
-wgpuAdapterRequestDevice                    ABORTS on the first uncaptured error when DeviceDescriptor.uncapturedErrorCallbackInfo.callback is not set (the default handler ends the process).
-wgpuCodebrixInstanceAdoptVulkanDevice       ABORTS on the first uncaptured error: the adopted device has the default uncaptured-error handler (use error scopes).
-wgpuCodebrixInstanceAdoptMetalDevice        ABORTS on the first uncaptured error: the adopted device has the default uncaptured-error handler (use error scopes).
+wgpuInstanceCreateSurface                   NOTE: returns NULL and logs when the window/display handles are missing, do not belong together or are refused by the driver.
+wgpuSurfaceConfigure                        NOTE: a configuration the surface's capabilities do not allow goes to the device's error scopes / uncaptured-error callback, and the surface is unconfigured. Destroys the current texture.
+wgpuSurfaceGetCurrentTexture                NOTE: WGPUSurfaceGetCurrentTextureStatus_Error, a NULL texture and a log message for an unconfigured surface, a texture that is neither presented nor released, or a lost device.
+wgpuQuerySetDestroy                         NOTE: does nothing early: the memory is freed when the last reference is released, and a use after the destroy is not an error.
+wgpuAdapterRequestDevice                    NOTE: a required feature the engine does not know fails the request. The device-lost callback runs once, whatever its mode, inside the call that finds the loss. Without DeviceDescriptor.uncapturedErrorCallbackInfo.callback, uncaptured errors are only logged (wgpuSetLogCallback).
+wgpuCodebrixInstanceAdoptVulkanDevice       NOTE: the adopted device has the default uncaptured-error handler, which only logs (wgpuSetLogCallback): use error scopes or a fault listener.
+wgpuCodebrixInstanceAdoptMetalDevice        NOTE: the adopted device has the default uncaptured-error handler, which only logs (wgpuSetLogCallback): use error scopes or a fault listener.
 wgpuCodebrixInstanceAdoptD3d12Device        UNSUPPORTED: always returns WGPUStatus_Error with this engine.

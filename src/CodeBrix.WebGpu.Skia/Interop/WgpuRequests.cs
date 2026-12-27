@@ -49,22 +49,22 @@ internal static unsafe class WgpuRequests
     /// <summary>Requests a device with default limits and no optional features (see the overload that takes them).</summary>
     /// <param name="instance">The instance that owns the adapter.</param>
     /// <param name="adapter">The adapter.</param>
-    /// <param name="errorSink">A <see cref="GCHandle" /> (as a pointer) to the <see cref="WebGpuSkiaDevice" /> that collects uncaptured errors, or zero.</param>
+    /// <param name="registryId">The <see cref="DeviceRegistry" /> id of the <see cref="WebGpuSkiaDevice" /> that collects uncaptured errors, or zero.</param>
     /// <param name="message">The callback's message (empty when none).</param>
     /// <returns>The device, or null.</returns>
-    public static Device RequestDevice(Instance instance, Adapter adapter, IntPtr errorSink, out string message) =>
-        RequestDevice(instance, adapter, errorSink, null, 0, null, out message);
+    public static Device RequestDevice(Instance instance, Adapter adapter, long registryId, out string message) =>
+        RequestDevice(instance, adapter, registryId, null, 0, null, out message);
 
     /// <summary>Requests a device with the uncaptured-error and device-lost callbacks pointed at a device object.</summary>
     /// <param name="instance">The instance that owns the adapter.</param>
     /// <param name="adapter">The adapter.</param>
-    /// <param name="errorSink">A <see cref="GCHandle" /> (as a pointer) to the <see cref="WebGpuSkiaDevice" /> that collects uncaptured errors and the device loss.</param>
+    /// <param name="registryId">The <see cref="DeviceRegistry" /> id of the <see cref="WebGpuSkiaDevice" /> that collects uncaptured errors and the device loss, or zero.</param>
     /// <param name="features">The required features, or null.</param>
     /// <param name="featureCount">How many.</param>
     /// <param name="limits">The required limits, or null for the defaults.</param>
     /// <param name="message">The callback's message (empty when none).</param>
     /// <returns>The device, or null.</returns>
-    public static Device RequestDevice(Instance instance, Adapter adapter, IntPtr errorSink, FeatureName* features, int featureCount, Limits* limits, out string message)
+    public static Device RequestDevice(Instance instance, Adapter adapter, long registryId, FeatureName* features, int featureCount, Limits* limits, out string message)
     {
         RequestState result = default;
         DeviceDescriptor descriptor = default;
@@ -72,10 +72,10 @@ internal static unsafe class WgpuRequests
         descriptor.RequiredFeatures = features;
         descriptor.RequiredLimits = limits;
         descriptor.UncapturedErrorCallbackInfo.Callback = &OnUncapturedError;
-        descriptor.UncapturedErrorCallbackInfo.Userdata1 = (void*)errorSink;
+        descriptor.UncapturedErrorCallbackInfo.Userdata1 = (void*)(IntPtr)registryId;
         descriptor.DeviceLostCallbackInfo.Mode = CallbackMode.AllowSpontaneous;
         descriptor.DeviceLostCallbackInfo.Callback = &OnDeviceLost;
-        descriptor.DeviceLostCallbackInfo.Userdata1 = (void*)errorSink;
+        descriptor.DeviceLostCallbackInfo.Userdata1 = (void*)(IntPtr)registryId;
         RequestDeviceCallbackInfo info = new RequestDeviceCallbackInfo
         {
             Mode = CallbackMode.AllowProcessEvents,
@@ -98,23 +98,33 @@ internal static unsafe class WgpuRequests
     /// <returns>True when the buffer is mapped.</returns>
     public static bool MapRead(Device device, Buffer buffer, nuint size, out string message)
     {
-        RequestState result = default;
+        // In native memory, not on this stack: a device that is really lost never lets a wait succeed, and the engine
+        // then calls back when the buffer is released, long after this method has returned.
+        RequestState* result = (RequestState*)NativeMemory.AllocZeroed((nuint)sizeof(RequestState));
         BufferMapCallbackInfo info = new BufferMapCallbackInfo
         {
             Mode = CallbackMode.AllowProcessEvents,
             Callback = &OnMapped,
-            Userdata1 = &result,
+            Userdata1 = result,
         };
 
         Native.WebGpu.BufferMapAsync(buffer, MapMode.Read, 0, size, info);
-        for (int attempt = 0; attempt < PumpAttempts && Volatile.Read(ref result.Called) == 0; attempt++)
+        for (int attempt = 0; attempt < PumpAttempts && Volatile.Read(ref result->Called) == 0; attempt++)
         {
             Native.WebGpu.DevicePoll(device, 1, null);
         }
 
-        message = TakeMessage(result.Message);
-        if (result.Called == 0) message = "the buffer map did not complete";
-        return result.Called != 0 && result.Status == (uint)MapAsyncStatus.Success;
+        if (Interlocked.CompareExchange(ref result->Called, RequestState.Abandoned, 0) == 0)
+        {
+            Native.WebGpu.BufferUnmap(buffer);
+            message = "the buffer map did not complete";
+            return false;
+        }
+
+        message = TakeMessage(result->Message);
+        bool mapped = result->Status == (uint)MapAsyncStatus.Success;
+        NativeMemory.Free(result);
+        return mapped;
     }
 
     /// <summary>Opens a validation error scope on the device.</summary>
@@ -195,7 +205,11 @@ internal static unsafe class WgpuRequests
         RequestState* result = (RequestState*)userdata1;
         result->Status = (uint)status;
         result->Message = KeepMessage(message);
-        Volatile.Write(ref result->Called, 1);
+        if (Interlocked.CompareExchange(ref result->Called, 1, 0) == 0) return;
+
+        // Nobody waits any more: the state is this callback's to free.
+        TakeMessage(result->Message);
+        NativeMemory.Free(result);
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -211,26 +225,22 @@ internal static unsafe class WgpuRequests
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void OnUncapturedError(Device* device, ErrorType type, StringView message, void* userdata1, void* userdata2)
     {
-        if (userdata1 == null) return;
-        if (GCHandle.FromIntPtr((IntPtr)userdata1).Target is WebGpuSkiaDevice owner)
-        {
-            owner.ReportUncapturedError(type + ": " + WgpuString.ToManaged(message));
-        }
+        DeviceRegistry.Find((long)(IntPtr)userdata1)?.ReportUncapturedError(type + ": " + WgpuString.ToManaged(message));
     }
 
-    // Called while the native library holds the device's error lock: record and return.
+    // Runs once per device: for a loss, and at the latest when its last reference is released.
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void OnDeviceLost(Device* device, DeviceLostReason reason, StringView message, void* userdata1, void* userdata2)
     {
-        if (userdata1 == null) return;
-        if (GCHandle.FromIntPtr((IntPtr)userdata1).Target is WebGpuSkiaDevice owner)
-        {
-            owner.ReportDeviceLost(reason, WgpuString.ToManaged(message));
-        }
+        DeviceRegistry.Find((long)(IntPtr)userdata1)?.ReportDeviceLost(reason, WgpuString.ToManaged(message));
     }
 
     private struct RequestState
     {
+        /// <summary>The value of <see cref="Called" /> when the wait gave up before the callback ran.</summary>
+        public const int Abandoned = 2;
+
+        /// <summary>0 until the callback has run, then 1.</summary>
         public int Called;
         public uint Status;
         public IntPtr Handle;

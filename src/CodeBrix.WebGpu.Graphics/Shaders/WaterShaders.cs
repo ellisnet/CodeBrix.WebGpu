@@ -221,13 +221,14 @@ fn publish_field(@builtin(global_invocation_id) id: vec3<u32>) {
     /// <summary>
     /// The water surface for ONE sun map: <see cref="SurfaceBody" />, a line break, then <see cref="SunMap" />.
     /// Entry points <c>vs_main</c> (the grid from the vertex index), <c>fs_main</c> and <c>fs_masked</c> (shaped by a
-    /// coverage mask, group 2 binding 2); the sun's map is one <c>texture_depth_2d</c> (group 3 binding 0).
+    /// coverage mask, group 2 binding 2); the sun's map is a <c>texture_depth_2d_array</c> of ONE layer (group 3
+    /// binding 0): some mobile GPU drivers compare wrongly in a plain <c>texture_depth_2d</c> here.
     /// </summary>
     public const string Surface = SurfaceBody + "\n" + SunMap;
 
     /// <summary>
     /// The water surface for the sun's CASCADES: <see cref="SurfaceBody" />, a line break, then
-    /// <see cref="SunCascades" /> - the sun's map a <c>texture_depth_2d_array</c> of one layer per cascade.
+    /// <see cref="SunCascades" /> - the sun's map an array of one layer per cascade.
     /// </summary>
     public const string SurfaceCascaded = SurfaceBody + "\n" + SunCascades;
 
@@ -273,8 +274,8 @@ fn fs_multi(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 // shaped by a coverage mask (entry point fs_masked) and carried by a flow. The CPU twins of the
 // formulas are in src/water/water_math.rs and gerstner_math.rs: keep them in step.
 // THIS BODY IS NOT A WHOLE SHADER: the sun's map (group 3, binding 0) and `sun_compare` come from
-// water_sun_map.wgsl (one map, texture_depth_2d) or water_sun_cascades.wgsl (a layer per cascade,
-// texture_depth_2d_array), put after it (WaterShaders::SURFACE and SURFACE_CASCADED).
+// water_sun_map.wgsl (one map: an array of one layer) or water_sun_cascades.wgsl (a layer per
+// cascade), put after it (WaterShaders::SURFACE and SURFACE_CASCADED).
 // Every texture read is textureSampleLevel / textureLoad / textureSampleCompareLevel (no implicit
 // derivatives inside branches); the only derivatives are taken first, in uniform control flow.
 
@@ -907,16 +908,18 @@ fn shade(input: VertexOutput, footprint: f32, opacity: f32) -> vec4<f32> {
 }
 ";
 
-    /// <summary>The sun map as one map (water_sun_map.wgsl).</summary>
+    /// <summary>The sun map as one map: an array of one layer (water_sun_map.wgsl).</summary>
     private const string SunMap = @"
 // The water surface's sun map when it is ONE map (Not in C#; after water_surface.wgsl in
 // WaterShaders::SURFACE): the single map, or the last cascade's layer for a receiver of one map.
+// Bound as an array of ONE layer: some mobile GPU drivers give wrong results for a comparison
+// sampler on a plain texture_depth_2d in this shader, and right ones for the array form.
 
-@group(3) @binding(0) var sun_map: texture_depth_2d;
+@group(3) @binding(0) var sun_map: texture_depth_2d_array;
 
 // One filtered comparison of the sun's map at `uv` against `depth` (`layer` is always 0 here).
 fn sun_compare(uv: vec2<f32>, layer: i32, depth: f32) -> f32 {
-    return textureSampleCompareLevel(sun_map, shadow_sampler, uv, depth);
+    return textureSampleCompareLevel(sun_map, shadow_sampler, uv, layer, depth);
 }
 ";
 

@@ -1,0 +1,145 @@
+CodeBrix patch 0017 - a device request with an unknown feature fails (wgpu-native/src/lib.rs, conv.rs)
+
+WHAT: wgpuAdapterRequestDevice answers WGPURequestDeviceStatus_Error, with a message naming the values,
+when requiredFeatures holds a feature this engine does not know. map_features skipped such a value, and
+the device was created without the feature. WGPUFeatureName_CoreFeaturesAndLimits, which wgpu has as a
+downlevel property and not as a feature, is now answered from that property (is_webgpu_compliant): the
+HasFeature and GetFeatures functions of adapter and device report it, and a request for it fails only on
+an adapter that is not a core WebGPU one.
+WHY: webgpu.h - a device is created with the required features or not at all. A caller that asked for a
+feature of another engine got a device that lacked it, with no sign of that.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/conv.rs
++++ b/wgpu-native/src/conv.rs
+@@ -1182,6 +1182,28 @@ pub fn write_global_report(
+     native_report.hub = map_hub_report(&report.hub);
+ }
+ 
++/// CodeBrix (patches/0017): the features of a device request that the engine cannot give at all
++/// (unknown to `map_feature`, which `map_features` skips), or None. `core` says whether the adapter
++/// is a core WebGPU one, which is what WGPUFeatureName_CoreFeaturesAndLimits asks for.
++pub fn unavailable_features(features: &[native::WGPUFeatureName], core: bool) -> Option<String> {
++    let names = features
++        .iter()
++        .filter(|f| match **f {
++            native::WGPUFeatureName_CoreFeaturesAndLimits => !core,
++            f => map_feature(f).is_none(),
++        })
++        .map(|f| format!("0x{f:08X}"))
++        .collect::<Vec<_>>();
++    if names.is_empty() {
++        return None;
++    }
++    Some(format!(
++        "requiredFeatures holds features this engine or adapter does not support: {} \
++         (WGPUFeatureName / WGPUNativeFeature values)",
++        names.join(", ")
++    ))
++}
++
+ #[inline]
+ pub fn map_features(features: &[native::WGPUFeatureName]) -> wgt::Features {
+     let mut temp = wgt::Features::empty();
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -825,15 +825,27 @@ pub unsafe extern "C" fn wgpuAdapterGetFeatures(
+         (adapter.id, &adapter.context)
+     };
+     let adapter_features = context.adapter_features(adapter_id);
++    let core = context
++        .adapter_downlevel_capabilities(adapter_id)
++        .is_webgpu_compliant();
+     let features = features.expect("invalid return pointer \"features\"");
+ 
+-    return_features(features, adapter_features);
++    return_features(features, adapter_features, core);
+ 
+     native::WGPUStatus_Success
+ }
+ 
+-fn return_features(native: &mut native::WGPUSupportedFeatures, features: wgt::Features) {
+-    let temp = conv::features_to_native(features);
++// CodeBrix (patches/0017): `core` adds WGPUFeatureName_CoreFeaturesAndLimits, which wgpu has as a
++// downlevel property and not as a feature.
++fn return_features(
++    native: &mut native::WGPUSupportedFeatures,
++    features: wgt::Features,
++    core: bool,
++) {
++    let mut temp = conv::features_to_native(features);
++    if core {
++        temp.insert(0, native::WGPUFeatureName_CoreFeaturesAndLimits);
++    }
+     let mut temp = temp.into_boxed_slice();
+ 
+     native.featureCount = temp.len();
+@@ -894,6 +906,13 @@ pub unsafe extern "C" fn wgpuAdapterHasFeature(
+     };
+     let adapter_features = context.adapter_features(adapter_id);
+ 
++    // CodeBrix (patches/0017): see return_features.
++    if feature == native::WGPUFeatureName_CoreFeaturesAndLimits {
++        return context
++            .adapter_downlevel_capabilities(adapter_id)
++            .is_webgpu_compliant() as native::WGPUBool;
++    }
++
+     let feature = match conv::map_feature(feature) {
+         Some(feature) => feature,
+         None => return false as native::WGPUBool,
+@@ -922,6 +941,25 @@ pub unsafe extern "C" fn wgpuAdapterRequestDevice(
+     };
+     let callback = callback_info.callback.expect("invalid callback");
+ 
++    // CodeBrix (patches/0017): a feature the engine does not know fails the request (webgpu.h);
++    // it was skipped, and the device came without it.
++    if let Some(descriptor) = descriptor {
++        let core = context
++            .adapter_downlevel_capabilities(adapter_id)
++            .is_webgpu_compliant();
++        let required = make_slice(descriptor.requiredFeatures, descriptor.requiredFeatureCount);
++        if let Some(message) = conv::unavailable_features(required, core) {
++            callback(
++                native::WGPURequestDeviceStatus_Error,
++                std::ptr::null_mut(),
++                str_into_string_view(&message),
++                callback_info.userdata1,
++                callback_info.userdata2,
++            );
++            return NULL_FUTURE;
++        }
++    }
++
+     let adapter_limits = context.adapter_limits(adapter_id);
+     let base_limits = get_base_device_limits_from_adapter_limits(&adapter_limits);
+ 
+@@ -2698,9 +2736,12 @@ pub unsafe extern "C" fn wgpuDeviceGetFeatures(
+         (device.id, &device.context)
+     };
+     let device_features = context.device_features(device_id);
++    let core = context
++        .device_downlevel_properties(device_id)
++        .is_webgpu_compliant();
+     let features = features.expect("invalid return pointer \"features\"");
+ 
+-    return_features(features, device_features);
++    return_features(features, device_features, core);
+ 
+     native::WGPUStatus_Success
+ }
+@@ -2801,6 +2842,13 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
+     };
+     let device_features = context.device_features(device_id);
+ 
++    // CodeBrix (patches/0017): see return_features.
++    if feature == native::WGPUFeatureName_CoreFeaturesAndLimits {
++        return context
++            .device_downlevel_properties(device_id)
++            .is_webgpu_compliant() as native::WGPUBool;
++    }
++
+     let feature = match conv::map_feature(feature) {
+         Some(feature) => feature,
+         None => return false as native::WGPUBool,

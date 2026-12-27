@@ -80,12 +80,14 @@ public class ModuleInteropTests
     }
 
     [Fact]
-    public void the_notes_mark_the_functions_that_end_the_process()
+    public void the_notes_mark_the_functions_that_always_fail_and_none_that_ends_the_process()
     {
         //Assert
-        Interop.Procs.Single(p => p.Function.CName == "wgpuInstanceWaitAny").Note.Should().StartWith("ABORTS");
-        Interop.Procs.Where(p => p.Function.CName.EndsWith("SetLabel", StringComparison.Ordinal)).Should().AllSatisfy(p => p.Note.Should().StartWith("ABORTS"));
-        Interop.Procs.Single(p => p.Function.CName == "wgpuQueueSubmit").Note.Should().Contain("invalid command buffer");
+        Interop.Procs.Should().NotContain(p => p.Status == ProcStatus.AbortsUnimplemented || p.Status == ProcStatus.AbortsOnError, "a function reports what it cannot do");
+        Interop.Procs.Single(p => p.Function.CName == "wgpuSurfaceConfigure").Note.Should().StartWith("NOTE:");
+        Interop.Procs.Single(p => p.Function.CName == "wgpuInstanceWaitAny").Note.Should().StartWith("UNSUPPORTED:");
+        Interop.Procs.Where(p => p.Function.CName.EndsWith("SetLabel", StringComparison.Ordinal)).Should().AllSatisfy(p => p.Note.Should().StartWith("UNSUPPORTED:"));
+        Interop.Procs.Single(p => p.Function.CName == "wgpuQueueSubmit").Note.Should().StartWith("NOTE:");
         Interop.Procs.Single(p => p.Function.CName == "wgpuDeviceCreateBuffer").Note.Should().BeNull();
     }
 
@@ -138,8 +140,9 @@ public class ModuleInteropTests
     public void the_status_table_follows_the_notes_and_the_symbol_names()
     {
         //Assert
-        Interop.Procs.Single(p => p.Function.CName == "wgpuInstanceWaitAny").Status.Should().Be(ProcStatus.AbortsUnimplemented);
-        Interop.Procs.Single(p => p.Function.CName == "wgpuQueueSubmit").Status.Should().Be(ProcStatus.AbortsOnError);
+        Interop.Procs.Single(p => p.Function.CName == "wgpuInstanceWaitAny").Status.Should().Be(ProcStatus.Unsupported);
+        Interop.Procs.Single(p => p.Function.CName == "wgpuDeviceCreateRenderBundleEncoder").Status.Should().Be(ProcStatus.Implemented);
+        Interop.Procs.Single(p => p.Function.CName == "wgpuQueueSubmit").Status.Should().Be(ProcStatus.Implemented);
         Interop.Procs.Single(p => p.Function.CName == "wgpuCodebrixInstanceAdoptD3d12Device").Status.Should().Be(ProcStatus.Unsupported);
         Interop.Procs.Single(p => p.Function.CName == "wgpuDeviceCreateBuffer").Status.Should().Be(ProcStatus.Implemented);
         Interop.Procs.Should().NotContain(p => p.Status == ProcStatus.Unknown || p.Status == ProcStatus.NotAvailableOnBackend);
@@ -172,7 +175,10 @@ public class ModuleInteropTests
             nativeRows[index].Should().Contain(", " + (int)Interop.Procs[index].Backend + ")");
         }
 
-        nativeRows[Interop.Procs.FindIndex(p => p.Function.CName == "wgpuInstanceWaitAny")].Should().StartWith("    (0x000C0002,");
+        nativeRows[Interop.Procs.FindIndex(p => p.Function.CName == "wgpuInstanceWaitAny")].Should().StartWith("    (0x000C0004,");
+        nativeRows[Interop.Procs.FindIndex(p => p.Function.CName == "wgpuDeviceCreateRenderBundleEncoder")].Should().StartWith("    (0x000C0001,");
+        native.Should().Contain("pub fn proc_address(name: &str) -> Option<*const ()> {");
+        Interop.Procs.Should().AllSatisfy(p => native.Should().Contain("        \"" + p.Function.CName + "\" => " + p.Function.CName + " as *const (),\n"));
     }
 
     [Fact]

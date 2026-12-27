@@ -11,8 +11,10 @@ namespace CodeBrix.WebGpu.Graphics.Tests;
 /// <summary>
 /// The frame timer: the smoothing, the sums per name, the options' check and the summary line (ported from the crate's
 /// frame_timer.rs); on the GPU, CPU times on any device, "gpu n/a" without timestamp queries, and GPU times that arrive
-/// later without any call waiting for the GPU.
+/// later without any call waiting for the GPU. That last test bounds the time of the timer's calls to 5 ms, which other
+/// tests on the same GPU and processor now and then used up, so the class runs alone (its other tests are quick).
 /// </summary>
+[Collection(nameof(RunAloneCollection))]
 public class FrameTimerTests : IClassFixture<FeatureGpuFixture>
 {
     private readonly FeatureGpuFixture gpu;

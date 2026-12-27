@@ -1,0 +1,106 @@
+CodeBrix patch 0024 - a failed submission is a device error (wgpu-native/src/lib.rs)
+
+WHAT: wgpuQueueSubmit and wgpuQueueSubmitForIndex report a failure (an invalid or already submitted command
+buffer, work that uses a mapped buffer or a destroyed resource, a lost device) through the device's error path:
+error scopes or the uncaptured-error callback. They aborted the process. Nothing of the failed call runs on the
+GPU, and the device stays usable (unless it was lost). wgpuQueueSubmitForIndex then returns the index the
+submission would have had, as Rust wgpu does; waiting for that index fails until a later submission succeeds.
+Command buffers are always dropped with their last reference: one that was finished and released without a
+submission, as an invalid one should be, stayed in wgpu-core's registry for good.
+WHY: WebGPU makes every one of these a validation error on the device.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -125,11 +125,12 @@ impl Drop for WGPUBufferImpl {
+ pub struct WGPUCommandBufferImpl {
+     context: Arc<Context>,
+     id: id::CommandBufferId,
+-    open: atomic::AtomicBool,
+ }
+ impl Drop for WGPUCommandBufferImpl {
+     fn drop(&mut self) {
+-        if self.open.load(atomic::Ordering::SeqCst) && !thread::panicking() {
++        // CodeBrix (patches/0024): always, submitted or not. Only a submitted command buffer was
++        // dropped; one that was finished and released (what an invalid one calls for) leaked.
++        if !thread::panicking() {
+             let context = &self.context;
+             context.command_buffer_drop(self.id);
+         }
+@@ -1803,7 +1804,6 @@ pub unsafe extern "C" fn wgpuCommandEncoderFinish(
+     Arc::into_raw(Arc::new(WGPUCommandBufferImpl {
+         context: context.clone(),
+         id: command_buffer_id,
+-        open: atomic::AtomicBool::new(false),
+     }))
+ }
+ 
+@@ -3593,22 +3593,24 @@ pub unsafe extern "C" fn wgpuQueueSubmit(
+     command_count: usize,
+     commands: *const native::WGPUCommandBuffer,
+ ) {
+-    let (queue_id, context) = {
++    let (queue_id, context, error_sink) = {
+         let queue = queue.as_ref().expect("invalid queue");
+-        (queue.queue.id, &queue.queue.context)
++        (queue.queue.id, &queue.queue.context, &queue.error_sink)
+     };
+ 
+     let command_buffers = make_slice(commands, command_count)
+         .iter()
+         .map(|command_buffer| {
+-            let command_buffer = command_buffer.as_ref().expect("invalid command buffer");
+-            command_buffer.open.store(true, atomic::Ordering::SeqCst);
+-            command_buffer.id
++            command_buffer
++                .as_ref()
++                .expect("invalid command buffer")
++                .id
+         })
+         .collect::<SmallVec<[_; 4]>>();
+ 
+     if let Err(cause) = context.queue_submit(queue_id, &command_buffers) {
+-        handle_error_fatal(cause.1, "wgpuQueueSubmit");
++        // CodeBrix (patches/0024): the device's error path; it ended the process.
++        handle_error(error_sink, cause.1, None, "wgpuQueueSubmit");
+     }
+ }
+ 
+@@ -5021,23 +5023,30 @@ pub unsafe extern "C" fn wgpuQueueSubmitForIndex(
+     command_count: usize,
+     commands: *const native::WGPUCommandBuffer,
+ ) -> native::WGPUSubmissionIndex {
+-    let (queue_id, context) = {
++    let (queue_id, context, error_sink) = {
+         let queue = queue.as_ref().expect("invalid queue");
+-        (queue.queue.id, &queue.queue.context)
++        (queue.queue.id, &queue.queue.context, &queue.error_sink)
+     };
+ 
+     let command_buffers = make_slice(commands, command_count)
+         .iter()
+         .map(|command_buffer| {
+-            let command_buffer = command_buffer.as_ref().expect("invalid command buffer");
+-            command_buffer.open.store(true, atomic::Ordering::SeqCst);
+-            command_buffer.id
++            command_buffer
++                .as_ref()
++                .expect("invalid command buffer")
++                .id
+         })
+         .collect::<SmallVec<[_; 4]>>();
+ 
+     match context.queue_submit(queue_id, &command_buffers) {
+         Ok(submission_index) => submission_index,
+-        Err(cause) => handle_error_fatal(cause.1, "wgpuQueueSubmitForIndex"),
++        // CodeBrix (patches/0024): the device's error path; it ended the process. The index is the
++        // one the submission would have had, as Rust wgpu returns it: waiting for it fails until a
++        // later submission succeeds.
++        Err((submission_index, cause)) => {
++            handle_error(error_sink, cause, None, "wgpuQueueSubmitForIndex");
++            submission_index
++        }
+     }
+ }
+ 

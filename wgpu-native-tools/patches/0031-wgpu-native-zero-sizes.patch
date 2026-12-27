@@ -1,0 +1,246 @@
+CodeBrix patch 0031 - sizes and counts of 0, and other plain values of a zeroed descriptor
+(wgpu-native/src/lib.rs, conv.rs)
+
+WHAT: these ended the process and are now judged by wgpu-core or reported through the device's error path:
+- 0 bytes in wgpuCommandEncoderClearBuffer (clears nothing), in a buffer binding of a bind group (refused), and in
+  SetVertexBuffer / SetIndexBuffer of render passes and render bundles (refused: WebGPU allows it for vertex buffers,
+  wgpu-core 29 has no way to say it, wgpu trunk has);
+- a mipLevelCount or arrayLayerCount of 0 in wgpuTextureCreateView and wgpuCommandEncoderClearTexture;
+- a bytesPerRow or rowsPerImage of 0 in copies between buffers and textures and in wgpuQueueWriteTexture;
+- a depth-stencil state without depthWriteEnabled for a format with depth, or with it for one without;
+- an Undefined viewDimension in a texture or storage texture layout, which webgpu.h defines as 2D.
+WHY: a zeroed descriptor or a list that happens to be empty is an ordinary mistake, not a reason to end the process.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/conv.rs
++++ b/wgpu-native/src/conv.rs
+@@ -816,13 +816,12 @@ pub fn map_texture_data_layout(
+ ) -> wgt::TexelCopyBufferLayout {
+     wgt::TexelCopyBufferLayout {
+         offset: native.offset,
++        // CodeBrix (patches/0031): wgpu-core judges a stride of 0; it ended the process.
+         bytes_per_row: match native.bytesPerRow {
+-            0 => panic!("invalid bytesPerRow"),
+             native::WGPU_COPY_STRIDE_UNDEFINED => None,
+             _ => Some(native.bytesPerRow),
+         },
+         rows_per_image: match native.rowsPerImage {
+-            0 => panic!("invalid rowsPerImage"),
+             native::WGPU_COPY_STRIDE_UNDEFINED => None,
+             _ => Some(native.rowsPerImage),
+         },
+@@ -1592,8 +1591,8 @@ pub fn map_bind_group_entry<'a>(
+                 wgc::binding_model::BufferBinding {
+                     buffer: buffer.id,
+                     offset: entry.offset,
++                    // CodeBrix (patches/0031): wgpu-core refuses 0; it ended the process.
+                     size: match entry.size {
+-                        0 => panic!("invalid size"),
+                         WGPU_WHOLE_SIZE => None,
+                         _ => Some(entry.size),
+                     },
+@@ -1692,7 +1691,10 @@ pub fn map_bind_group_layout_entry(
+             },
+             view_dimension: match entry.texture.viewDimension {
+                 native::WGPUTextureViewDimension_1D => wgt::TextureViewDimension::D1,
+-                native::WGPUTextureViewDimension_2D => wgt::TextureViewDimension::D2,
++                // CodeBrix (patches/0031): webgpu.h's default; it ended the process.
++                native::WGPUTextureViewDimension_2D | native::WGPUTextureViewDimension_Undefined => {
++                    wgt::TextureViewDimension::D2
++                }
+                 native::WGPUTextureViewDimension_2DArray => wgt::TextureViewDimension::D2Array,
+                 native::WGPUTextureViewDimension_Cube => wgt::TextureViewDimension::Cube,
+                 native::WGPUTextureViewDimension_CubeArray => wgt::TextureViewDimension::CubeArray,
+@@ -1728,7 +1730,10 @@ pub fn map_bind_group_layout_entry(
+                 .expect("invalid texture format for storage texture binding layout"),
+             view_dimension: match entry.storageTexture.viewDimension {
+                 native::WGPUTextureViewDimension_1D => wgt::TextureViewDimension::D1,
+-                native::WGPUTextureViewDimension_2D => wgt::TextureViewDimension::D2,
++                // CodeBrix (patches/0031): webgpu.h's default; it ended the process.
++                native::WGPUTextureViewDimension_2D | native::WGPUTextureViewDimension_Undefined => {
++                    wgt::TextureViewDimension::D2
++                }
+                 native::WGPUTextureViewDimension_2DArray => wgt::TextureViewDimension::D2Array,
+                 native::WGPUTextureViewDimension_Cube => wgt::TextureViewDimension::Cube,
+                 native::WGPUTextureViewDimension_CubeArray => wgt::TextureViewDimension::CubeArray,
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -21,7 +21,7 @@ use std::{
+ };
+ use utils::{
+     get_base_device_limits_from_adapter_limits, make_slice, str_into_string_view,
+-    string_view_into_label, string_view_into_str, texture_format_has_depth,
++    string_view_into_label, string_view_into_str,
+ };
+ use wgc::{
+     command::{bundle_ffi, ComputePass, RenderPass},
+@@ -1839,8 +1839,8 @@ pub unsafe extern "C" fn wgpuCommandEncoderClearBuffer(
+         command_encoder_id,
+         buffer_id,
+         offset,
++        // CodeBrix (patches/0031): 0 clears nothing; it ended the process.
+         match size {
+-            0 => panic!("invalid size"),
+             conv::WGPU_WHOLE_SIZE => None,
+             _ => Some(size),
+         },
+@@ -1868,15 +1868,14 @@ pub unsafe extern "C" fn wgpuCommandEncoderClearTexture(
+     let subresource_range = match range {
+         Some(range) => wgt::ImageSubresourceRange {
+             aspect: conv::map_texture_aspect(range.aspect).unwrap_or(wgt::TextureAspect::All),
++            // CodeBrix (patches/0031): wgpu-core refuses a count of 0; it ended the process.
+             base_mip_level: range.baseMipLevel,
+             mip_level_count: match range.mipLevelCount {
+-                0 => panic!("invalid mipLevelCount"),
+                 native::WGPU_MIP_LEVEL_COUNT_UNDEFINED => None,
+                 _ => Some(range.mipLevelCount),
+             },
+             base_array_layer: range.baseArrayLayer,
+             array_layer_count: match range.arrayLayerCount {
+-                0 => panic!("invalid arrayLayerCount"),
+                 native::WGPU_ARRAY_LAYER_COUNT_UNDEFINED => None,
+                 _ => Some(range.arrayLayerCount),
+             },
+@@ -2909,18 +2908,14 @@ unsafe fn create_render_pipeline(
+             let format = conv::map_texture_format(desc.format)
+                 .expect("invalid texture format for depth stencil state");
+ 
+-            // Validation per spec.
+-            if texture_format_has_depth(format) {
+-                if desc.depthWriteEnabled == native::WGPUOptionalBool_Undefined {
+-                    panic!("Depth write not specified for depth format")
+-                }
+-            } else if desc.depthWriteEnabled == native::WGPUOptionalBool_True {
+-                panic!("Depth write enabled for non-depth format")
+-            }
+-
+             wgt::DepthStencilState {
+                 format,
+-                depth_write_enabled: Some(desc.depthWriteEnabled == native::WGPUOptionalBool_True),
++                // CodeBrix (patches/0031): wgpu-core refuses a value that is missing for a format
++                // with depth, or true for one without; both ended the process here.
++                depth_write_enabled: match desc.depthWriteEnabled {
++                    native::WGPUOptionalBool_Undefined => None,
++                    enabled => Some(enabled == native::WGPUOptionalBool_True),
++                },
+                 // TODO: Is validation correct if we return always for undefined depth compare?
+                 depth_compare: Some(
+                     conv::map_compare_function(desc.depthCompare)
+@@ -4208,6 +4203,16 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderSetIndexBuffer(
+ ) {
+     let bundle = bundle.as_ref().expect("invalid render bundle");
+     let buffer_id = buffer.as_ref().expect("invalid buffer").id;
++    // CodeBrix (patches/0031): wgpu-core cannot bind 0 bytes; it ended the process.
++    if size == 0 {
++        let message = "a size of 0 is not supported: use WGPU_WHOLE_SIZE or the size of the data";
++        return handle_error(
++            &bundle.error_sink,
++            InvalidArgument(message),
++            None,
++            "wgpuRenderBundleEncoderSetIndexBuffer",
++        );
++    }
+     let encoder = bundle.encoder.as_mut().expect("invalid render bundle");
+     let encoder = encoder.expect("invalid render bundle");
+     let encoder = encoder.as_mut().unwrap();
+@@ -4219,7 +4224,6 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderSetIndexBuffer(
+         conv::map_index_format(format).expect("invalid index format"),
+         offset,
+         match size {
+-            0 => panic!("invalid size"),
+             conv::WGPU_WHOLE_SIZE => None,
+             _ => Some(NonZeroU64::new_unchecked(size)),
+         },
+@@ -4252,6 +4256,16 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderSetVertexBuffer(
+     let bundle = bundle.as_ref().expect("invalid render bundle");
+     // TODO: as per webgpu.h buffer is nullable
+     let buffer_id = buffer.as_ref().expect("invalid buffer").id;
++    // CodeBrix (patches/0031): wgpu-core cannot bind 0 bytes; it ended the process.
++    if size == 0 {
++        let message = "a size of 0 is not supported: use WGPU_WHOLE_SIZE or the size of the data";
++        return handle_error(
++            &bundle.error_sink,
++            InvalidArgument(message),
++            None,
++            "wgpuRenderBundleEncoderSetVertexBuffer",
++        );
++    }
+     let encoder = bundle.encoder.as_mut().expect("invalid render bundle");
+     let encoder = encoder.expect("invalid render bundle");
+     let encoder = encoder.as_mut().unwrap();
+@@ -4263,7 +4277,6 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderSetVertexBuffer(
+         buffer_id,
+         offset,
+         match size {
+-            0 => panic!("invalid size"),
+             conv::WGPU_WHOLE_SIZE => None,
+             _ => Some(NonZeroU64::new_unchecked(size)),
+         },
+@@ -4601,6 +4614,16 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderSetIndexBuffer(
+ ) {
+     let pass = pass.as_ref().expect("invalid render pass");
+     let buffer_id = buffer.as_ref().expect("invalid buffer").id;
++    // CodeBrix (patches/0031): wgpu-core cannot bind 0 bytes; it ended the process.
++    if size == 0 {
++        let message = "a size of 0 is not supported: use WGPU_WHOLE_SIZE or the size of the data";
++        return handle_error(
++            &pass.error_sink,
++            InvalidArgument(message),
++            None,
++            "wgpuRenderPassEncoderSetIndexBuffer",
++        );
++    }
+     let encoder = pass.encoder.as_mut().expect("invalid compute pass encoder");
+ 
+     match pass.context.render_pass_set_index_buffer(
+@@ -4609,7 +4632,6 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderSetIndexBuffer(
+         conv::map_index_format(index_format).expect("invalid index format"),
+         offset,
+         match size {
+-            0 => panic!("invalid size"),
+             conv::WGPU_WHOLE_SIZE => None,
+             _ => Some(NonZeroU64::new_unchecked(size)),
+         },
+@@ -4708,6 +4730,16 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderSetVertexBuffer(
+     let pass = pass.as_ref().expect("invalid render pass");
+     // TODO: as per webgpu.h buffer is nullable
+     let buffer_id = buffer.as_ref().expect("invalid buffer").id;
++    // CodeBrix (patches/0031): wgpu-core cannot bind 0 bytes; it ended the process.
++    if size == 0 {
++        let message = "a size of 0 is not supported: use WGPU_WHOLE_SIZE or the size of the data";
++        return handle_error(
++            &pass.error_sink,
++            InvalidArgument(message),
++            None,
++            "wgpuRenderPassEncoderSetVertexBuffer",
++        );
++    }
+     let encoder = pass.encoder.as_mut().expect("invalid compute pass encoder");
+ 
+     match pass.context.render_pass_set_vertex_buffer(
+@@ -4716,7 +4748,6 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderSetVertexBuffer(
+         buffer_id,
+         offset,
+         match size {
+-            0 => panic!("invalid size"),
+             conv::WGPU_WHOLE_SIZE => None,
+             _ => Some(NonZeroU64::new_unchecked(size)),
+         },
+@@ -5199,15 +5230,14 @@ pub unsafe extern "C" fn wgpuTextureCreateView(
+             range: wgt::ImageSubresourceRange {
+                 aspect: conv::map_texture_aspect(descriptor.aspect)
+                     .unwrap_or(wgt::TextureAspect::All),
++                // CodeBrix (patches/0031): wgpu-core refuses a count of 0; it ended the process.
+                 base_mip_level: descriptor.baseMipLevel,
+                 mip_level_count: match descriptor.mipLevelCount {
+-                    0 => panic!("invalid mipLevelCount"),
+                     native::WGPU_MIP_LEVEL_COUNT_UNDEFINED => None,
+                     _ => Some(descriptor.mipLevelCount),
+                 },
+                 base_array_layer: descriptor.baseArrayLayer,
+                 array_layer_count: match descriptor.arrayLayerCount {
+-                    0 => panic!("invalid arrayLayerCount"),
+                     native::WGPU_ARRAY_LAYER_COUNT_UNDEFINED => None,
+                     _ => Some(descriptor.arrayLayerCount),
+                 },

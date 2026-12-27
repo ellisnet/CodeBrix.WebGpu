@@ -38,7 +38,7 @@ public sealed unsafe class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
     private readonly bool ownsGrContext;
     private SkiaBridge bridge;
     private GRContext grContext;
-    private GCHandle self;
+    private long registryId;
     private WebGpuFaultListener faultListener;
     private HashSet<uint> enabledFeatures = new HashSet<uint>();
     private volatile string lostReason;
@@ -55,7 +55,7 @@ public sealed unsafe class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
         Route = route;
         Backend = backend;
         Instance = instance;
-        self = GCHandle.Alloc(this, GCHandleType.Weak);
+        registryId = DeviceRegistry.Register(this);
         bridge = SkiaBridge.For(backend);
         grContext = adoptedContext;
         ownsGrContext = adoptedContext == null;
@@ -145,6 +145,12 @@ public sealed unsafe class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
     /// device a fault listener; for both, a lost device seen while polling for a read-back). Release the targets and
     /// the device and create a new one.
     /// </summary>
+    /// <remarks>
+    /// The textures of a lost device do not work any more, those behind <see cref="WebGpuSkiaTier.ZeroCopy" /> surfaces
+    /// included. Drawing that Skia has not submitted by then is lost: disposing a target or this object, or the next
+    /// pass, abandons the library's own <see cref="GrContext" /> (every later call on it does nothing). An application's
+    /// context (adopted route) goes on working and is never abandoned.
+    /// </remarks>
     public bool IsLost => lostReason != null;
 
     /// <summary>The reason and message of the device loss, or null while <see cref="IsLost" /> is false.</summary>
@@ -217,7 +223,7 @@ public sealed unsafe class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
             Device device;
             fixed (FeatureName* list = features)
             {
-                device = WgpuRequests.RequestDevice(instance, adapter, GCHandle.ToIntPtr(candidate.self), features.Length == 0 ? null : list, features.Length, limits.HasValue ? &requestedLimits : null, out string deviceMessage);
+                device = WgpuRequests.RequestDevice(instance, adapter, candidate.registryId, features.Length == 0 ? null : list, features.Length, limits.HasValue ? &requestedLimits : null, out string deviceMessage);
                 if (device.IsNull)
                 {
                     failures.Add(backend + ": the adapter refused a device (" + Describe(deviceMessage) + ")");
@@ -459,8 +465,9 @@ public sealed unsafe class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
         {
             if (!Device.IsNull)
             {
-                grContext.Flush();
-                grContext.Submit(true);
+                GRContext live = LiveSkiaContext();
+                live?.Flush();
+                live?.Submit(true);
             }
 
             if (ownsGrContext) grContext.Dispose();
@@ -471,6 +478,9 @@ public sealed unsafe class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
         bridge = null;
         faultListener?.Dispose();
         faultListener = null;
+
+        // The releases below run the device-lost callback; a disposed device is not a lost one.
+        DeviceRegistry.Unregister(registryId);
         if (!Queue.IsNull) Native.WebGpu.QueueRelease(Queue);
         if (!Device.IsNull) Native.WebGpu.DeviceRelease(Device);
         if (!Adapter.IsNull) Native.WebGpu.AdapterRelease(Adapter);
@@ -481,7 +491,6 @@ public sealed unsafe class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
         Instance = Instance.Null;
         foreach (IntPtr allocation in adoptAllocations) NativeMemory.Free((void*)allocation);
         adoptAllocations.Clear();
-        if (self.IsAllocated) self.Free();
         Reason ??= "The device has been disposed.";
     }
 
@@ -506,9 +515,25 @@ public sealed unsafe class WebGpuSkiaDevice : IDisposable, IWebGpuDeviceSource
     /// </summary>
     internal void FlushSkia()
     {
-        if (grContext == null || grContext.IsAbandoned) return;
-        grContext.Flush();
-        grContext.Submit(!SharesQueueWithSkia);
+        GRContext live = LiveSkiaContext();
+        if (live == null) return;
+        live.Flush();
+        live.Submit(!SharesQueueWithSkia);
+    }
+
+    /// <summary>
+    /// The Skia context when Skia may submit work, or null. The library's own context is abandoned once the device is
+    /// lost: nobody can use its surfaces any more. An application's context still has work of its own; the images it
+    /// draws into for this library live until their target is disposed (Vulkan: wgpu-native-tools/patches/0043; Metal
+    /// counts references), so it is submitted as always.
+    /// </summary>
+    /// <returns>The context, or null.</returns>
+    internal GRContext LiveSkiaContext()
+    {
+        if (grContext == null || grContext.IsAbandoned) return null;
+        if (!IsLost || !ownsGrContext) return grContext;
+        grContext.AbandonContext(true);
+        return null;
     }
 
     /// <summary>Submits a WebGPU command buffer, waiting for the GPU when WebGPU and Skia do not share a queue.</summary>

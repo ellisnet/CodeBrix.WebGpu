@@ -23,6 +23,7 @@ public sealed unsafe class GpuTimer : GraphicsResource
     private readonly GpuBuffer resolveBuffer;
     private readonly GpuBuffer readbackBuffer;
     private readonly ulong[] ticks;
+    private readonly bool[] measured;
     private bool resolved;
 
     internal GpuTimer(GraphicsContext context, int capacity, string label)
@@ -45,6 +46,7 @@ public sealed unsafe class GpuTimer : GraphicsResource
         }
 
         ticks = new ulong[capacity * 2];
+        measured = new bool[capacity];
     }
 
     /// <summary>The number of slots.</summary>
@@ -133,6 +135,10 @@ public sealed unsafe class GpuTimer : GraphicsResource
         ThrowIfDisposed();
         frame.ResolveQuerySet(QuerySet, 0, (uint)(Capacity * 2), resolveBuffer);
         frame.CopyBuffer(resolveBuffer, 0, readbackBuffer, 0, resolveBuffer.Size);
+
+        // A query keeps its old ticks until it is written again: a slot this frame did not write reads 0 all the same.
+        for (int slot = 0; slot < Capacity; slot++) measured[slot] = QuerySet.IsRecordedInRound((uint)(slot * 2)) && QuerySet.IsRecordedInRound((uint)(slot * 2) + 1);
+        QuerySet.EndRound();
         resolved = true;
     }
 
@@ -142,6 +148,7 @@ public sealed unsafe class GpuTimer : GraphicsResource
     /// </summary>
     /// <param name="milliseconds">Receives one value per slot (0 for an unwritten slot).</param>
     /// <returns>False when nothing has been resolved yet.</returns>
+    /// <exception cref="GraphicsException">The results could not be read back (for example because the device is lost).</exception>
     public bool TryReadMilliseconds(Span<double> milliseconds)
     {
         ThrowIfDisposed();
@@ -162,7 +169,7 @@ public sealed unsafe class GpuTimer : GraphicsResource
         {
             ulong start = ticks[slot * 2];
             ulong end = ticks[(slot * 2) + 1];
-            milliseconds[slot] = start != 0 && end > start ? (end - start) * period / 1_000_000.0 : 0.0;
+            milliseconds[slot] = measured[slot] && start != 0 && end > start ? (end - start) * period / 1_000_000.0 : 0.0;
         }
 
         return true;
@@ -171,6 +178,7 @@ public sealed unsafe class GpuTimer : GraphicsResource
     /// <summary>Reads every slot's duration in milliseconds (see <see cref="TryReadMilliseconds" />).</summary>
     /// <returns>One value per slot.</returns>
     /// <exception cref="InvalidOperationException">Nothing has been resolved yet.</exception>
+    /// <exception cref="GraphicsException">The results could not be read back (for example because the device is lost).</exception>
     public double[] ReadMilliseconds()
     {
         double[] result = new double[Capacity];

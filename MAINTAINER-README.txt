@@ -213,14 +213,16 @@ REPOSITORY LAYOUT
   wgpu-native-tools/         everything native - see wgpu-native-tools/README.txt
       wgpu-native/           vendored, unmodified wgpu-native release
       wgpu-native/ffi/webgpu-headers/  vendored, unmodified webgpu-headers
-      wgpu-hal/              vendored, unmodified wgpu-hal crate (patches/0010, 0012, 0015)
-      naga/                  vendored, unmodified naga crate (patches/0014, 0015)
+      wgpu-hal/              vendored, unmodified wgpu-hal crate, which patches change
+      naga/                  vendored, unmodified naga crate, which patches change
+      naga-tests/            what the patched naga makes of WGSL, on every back
+                             end: text and errors, no GPU (naga-tests/run.sh)
       vendor/                every other Rust crate the build compiles, unmodified
       specs/wgpu.yml         hand-maintained transcription of wgpu.h (below)
       specs/codebrix.yml     the CodeBrix extras contract
       specs/expected-exports.txt  GENERATED export list (the symbol gate)
       specs/proc-table-notes.txt  hand-written per-function notes rendered into
-                             the native-module function table (ABORTS: ...)
+                             the native-module function table (UNSUPPORTED: ...)
       codebrix-wgpu/         our Rust crate (the cdylib), patches/, licenses/,
       linux/ android/ windows/ macos/ build scripts, build-host.sh,
       refresh-upstream.sh, output/ unstripped/ (build products)
@@ -301,6 +303,13 @@ The Native tests include the guards that tie the repository together:
     identities the dynamic loaders reuse for directly linked native modules.
     A native rebuild that drops them fails here.
 The generator tests include HeaderParityTests (see THE SPECIFICATIONS).
+A test of a call that ends the process on an unpatched engine starts with
+EngineProbe.RequirePatch("<number>"): with a native that lacks the patch it
+fails with that message, instead of ending the test run.
+
+`dotnet test --solution` also starts the Android sample's project; with more
+than one Android device attached it refuses to run and nothing is tested. Run
+the four test projects (dotnet test --project ...) or their assemblies then.
 
 The Skia tests (tests/CodeBrix.WebGpu.Skia.Tests) copy the same committed
 natives into their output and add SkiaSharp.NativeAssets.Linux (test-only).
@@ -683,7 +692,8 @@ contract pieces are DERIVED, not hand-kept:
     other start) + the backend from the symbol name (Vulkan / D3d12 / Metal)
     -> codebrix-wgpu/src/proc_status.rs (GENERATED, compiled into
     wgpuCodebrixGetProcStatus, which adds NotAvailableOnBackend from the
-    build's cfgs) and the static tables in codebrix_wgpu_procs.h / .rs and
+    build's cfgs; the same file holds the name -> address table behind
+    wgpuGetProcAddress) and the static tables in codebrix_wgpu_procs.h / .rs and
     ModuleInterop.g.cs. Changing a note's keyword changes what the loaded
     library reports, so it needs a native rebuild like any other change.
   * the native fix set: codebrix-wgpu/applied-patches.txt (GENERATED from
@@ -696,9 +706,17 @@ contract pieces are DERIVED, not hand-kept:
   * every out-param struct needs an android/layout-check.c assert beside the
     gen-layouts.sh table (the Android gate compiles it with -Werror).
 The fault-listener fan-out lives in codebrix-wgpu/bridge/bridge.rs
-(device_fault_hook) and depends on wgpu-native's private ErrorSinkRaw fields
-uncaptured_handler / device_lost_handler and its default handler functions:
-re-check them on every wgpu-native bump.
+(device_fault_hook) and depends on wgpu-native's private field
+ErrorSinkRaw::uncaptured_handler, on DeviceLossState::handler (patches/0027) and
+on the default handler functions (which patches/0016 makes log instead of ending
+the process; listeners run before them): re-check them on every wgpu-native
+bump. The fan-out keeps the application's callbacks and decides itself when they
+run: the device-lost one once, the uncaptured-error one not after it; an error
+that then has no listener either is logged. A listener is removed by its id
+through HUBS, whose lock keeps the hub alive, and never through the device handle:
+that may be a released one (the comment above FaultHub has the lock order).
+DefaultFaultHandlerTests covers the default handlers with and without a
+listener, DeviceLossTests the device-lost callback.
 
 specs/expected-exports.txt - GENERATED. The native gate compares every built
 library's export table with it (ignoring '#' lines): nothing missing, nothing
@@ -715,9 +733,10 @@ patch and re-exports its symbols; adds the wgpuCodebrix* extras). Two build
 patches (0001 rlib, 0002 the bridge module line) plus the behaviour fixes 0003
 onward (error scopes with the Internal filter, absent pipeline-layout slots,
 zero-initialized workgroup memory, WGPU_WHOLE_MAP_SIZE maps, a non-aborting
-DevicePoll / InstanceProcessEvents, surface usage flags, WGPUBool results) are
-applied to a scratch copy by every script; each patch header says what, why
-and its provenance (wgpu-native-tools/patches/README.txt lists them). A built
+DevicePoll / InstanceProcessEvents, surface usage flags, WGPUBool results,
+failures that are reported instead of ending the process, functions upstream
+left unimplemented) are applied to a scratch copy by every script; each patch
+header says what, why and its provenance (wgpu-native-tools/patches/README.txt lists them). A built
 native names its fix set in wgpuCodebrixGetBuildInfo's `patches`. Beside every
 binary: LICENSE-WgpuNative.txt (identical bytes on every RID). Details, gates
 and build records: wgpu-native-tools/README.txt and BUILD-PROVENANCE.txt.
@@ -757,7 +776,7 @@ anywhere. So every Rust crate is vendored: wgpu-native-tools/vendor/ holds every
 crates.io crate codebrix-wgpu/Cargo.lock names, unmodified, and
 codebrix-wgpu/.cargo/config.toml makes cargo read them there and turns its
 network off. wgpu-native, webgpu-headers and the crates that patches change
-(wgpu-hal: 0010, 0012 and 0015; naga: 0014 and 0015) are vendored beside it. What a build machine still brings is
+(wgpu-hal and naga) are vendored beside it. What a build machine still brings is
 its TOOLS: the Rust toolchain (with its standard library), the C toolchains, the
 NDK, the container images. wgpu-native-tools/revendor.sh makes vendor/ from
 Cargo.lock and `revendor.sh --check` proves it is exactly the lock. `cargo
@@ -1151,8 +1170,7 @@ Design decisions:
   * Errors: every object creation runs inside a Validation error scope
     (push / create / pop; the native calls the pop callback synchronously) and
     throws GraphicsException / ShaderCompilationException with the native
-    message. wgpuShaderModuleGetCompilationInfo and every *SetLabel are
-    unimplemented in this native (abort) - never call them; labels go in the
+    message. Every *SetLabel does nothing in this native; labels go in the
     descriptors.
   * Lifetimes: GraphicsResource (private protected constructor) registers with
     its context and a sequence number; Dispose untracks; context Dispose
@@ -1559,18 +1577,50 @@ THIRD-PARTY-NOTICES.txt and LICENSE-WgpuNative.txt.
 NOTES
 =====
 
-  * A number of exported functions of this wgpu-native release are
-    unimplemented!() and abort the process (Rust panic = abort): wgpuInstanceWaitAny,
-    wgpuGetProcAddress, every *SetLabel, the *Async pipeline creators,
-    wgpuDeviceGetAdapterInfo, wgpuShaderModuleGetCompilationInfo,
-    wgpuBufferRead/WriteMappedRange, the instance-feature and WGSL-feature
-    queries, ... (wgpu-native/src/unimplemented.rs + lib.rs). The binding still
-    imports them (the export set is the API); AGENT-README lists them. Re-check
-    the list on every bump.
-  * The device-lost callback is only reached for a bare DeviceError::Lost;
-    using a destroyed device reports a Validation error through the
-    uncaptured-error callback. A Native test pins this behaviour so a bump that
-    changes it is noticed.
+  * No exported function may end the process merely by being called (Rust
+    panic = abort). Upstream's unimplemented!() functions
+    (wgpu-native/src/unimplemented.rs + lib.rs) are implemented, or made to fail
+    as webgpu.h says, by patches 0019 to 0023; wgpuGetProcAddress is exported by
+    codebrix-wgpu/src/codebrix.rs over the generated proc_address
+    (proc_status.rs). On every bump look for new unimplemented!(), panic!() and
+    uses of handle_error_fatal (which no patched function uses any more). A
+    function that ends the process on bad input needs an ABORTS note in
+    specs/proc-table-notes.txt; none has one, and the test
+    no_function_is_marked_as_ending_the_process holds that. What is left are
+    arguments no valid program passes; AGENT-README, LIMITS lists them.
+  * Device loss (patches/0027): wgpu-core calls device_set_device_lost_closure's
+    closure once per device, with its locks held for a real loss. DeviceLoss notes
+    it, and report_losses / handle_error make the callback at the end of the
+    exported function that found it. A new exported function that can find a loss
+    without an error ends with report_losses(context), as the submit and poll
+    functions do. The last wgpuDeviceRelease destroys the device (Drop of
+    WGPUDeviceImpl: device_destroy, a poll without a time limit, the report with
+    a null device, device_drop); this is intended and stays. AGENT-README, DEVICE
+    LIFETIME, documents it for applications: a bump or a patch that changes what
+    a call does after the release changes that section too. Pending maps are aborted
+    by a flag of DeviceLoss (patches/0041), because wgpu-core reports them as mapped
+    after it has freed their buffers. wgpu-core's id of the device lives until the
+    last render bundle encoder is gone (patches/0042): that is the one child object
+    that looks the device up by id. If a bump adds another, let it hold DeviceId too.
+    The poll after a loss destroys every texture (release_gpu_resources in wgpu-core);
+    the VkImage of a texture whose image was handed out stays, in wgpu-hal's KeptImage,
+    until WGPUTextureImpl::handed_out lets go (patches/0043).
+    Managed code must treat a null mapped range as a lost device after EVERY map, a
+    successful one included: LostDeviceReadbackTests and LostDeviceMappingTests lose
+    a device between the callback and the read. EngineProbe.RequestDoomedDevice loses a real device (Vulkan, a
+    WGPUInstanceExtras.budgetForDeviceLoss of 0 percent).
+  * Subgroups (patches/0033 to 0039): FeatureName.Subgroups is reported because every
+    shader the WGSL standard allows with it compiles; keep that true on a bump.
+    SubgroupTests runs every function and value on the GPU against results computed
+    on the CPU, on Vulkan or Metal, and on Windows on Direct3D 12 as well, with the
+    newest Windows SDK's dxcompiler.dll (or CODEBRIX_DXC_PATH). The MSL and HLSL texts
+    are in wgpu-native-tools/naga-tests/expected/: read a difference against the
+    language's documentation before accepting it (run.sh --update). HLSL has no built-in
+    subgroup id; the counting that replaces it can go once shader model 6.10's
+    GetGroupWaveIndex / GetGroupWaveCount can be asked for.
+  * Surfaces are tested on a hidden Xlib window (SurfaceFailureTests; needs an X
+    display). What Android adds - a window that is in use, a rotation, a trip to
+    the background - needs a device: samples/WebGpuModelViewer.Android.
   * wgpuDeviceCreateShaderModuleSpirV is passthrough and needs a feature the
     release does not expose; the test pins the reported validation error.
   * samples/WebGpuModelViewer, samples/WebGpuModelViewer.Android and

@@ -13,10 +13,9 @@ namespace CodeBrix.WebGpu.Graphics;
 /// overloads), record, then <see cref="Finish" />.
 /// </summary>
 /// <remarks>
-/// The native engine ends the process when it finishes a bundle whose commands are invalid. <see cref="Finish" />
-/// therefore first replays the commands into a throwaway render pass with the bundle's formats inside an error scope,
-/// and throws a <see cref="GraphicsException" /> carrying WebGPU's validation message instead of finishing an invalid
-/// bundle. Building a bundle is meant to happen once, not per frame. Debug groups and markers are accepted for
+/// <see cref="Finish" /> first replays the commands into a throwaway render pass with the bundle's formats inside an
+/// error scope, and throws a <see cref="GraphicsException" /> carrying WebGPU's validation message instead of
+/// finishing an invalid bundle. Building a bundle is meant to happen once, not per frame. Debug groups and markers are accepted for
 /// symmetry with passes, but this engine drops them inside bundles.
 /// </remarks>
 public sealed unsafe class RenderBundleBuilder : IDisposable

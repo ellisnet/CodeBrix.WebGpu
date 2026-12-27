@@ -5,9 +5,10 @@ fails loudly when one stops applying) to a SCRATCH COPY of wgpu-native/ and
 wgpu-hal/ and naga/ - never to the vendored trees, which stay byte-identical to their
 archives. Unified diffs relative to wgpu-native-tools/ with a/ b/ prefixes:
 `patch -p1` (bash), `git apply -p1` (Windows), in name order. 0001 and 0002 make
-the build possible; 0003-0009, 0011 and 0013 fix behaviour inside wgpu-native's own
-source, 0010 and 0012 inside wgpu-hal's, 0014 inside naga's and 0015 inside both (the reason
-those two crates have folders of their own, beside vendor/), one concern each, and
+the build possible; the others fix behaviour, one concern each: a file name says whether it
+is wgpu-native's own source, wgpu-hal's or naga's (0015 changes the last two, 0036 naga and
+one list in wgpu-native, 0043 wgpu-hal and wgpu-native; the reason those two crates have folders of their own, beside
+vendor/). They
 carry their upstream provenance in the text above the diff (both tools ignore
 it). Every behaviour patch is fenced by a test in tests/CodeBrix.WebGpu.Native.Tests
 that fails on the unpatched engine.
@@ -181,5 +182,174 @@ that fails on the unpatched engine.
     byte. To add a driver: driver_needs_nan_preserve in adapter.rs. Fenced by
     NanComparisonTests (Vulkan; on Intel under Windows every case of it fails without
     the patch). No upstream fix: wgpu 29.0.3 never uses float controls.
+
+0016 to 0031: an application must be able to survive every call. No exported function
+ends the process merely by being called any more, nor on a wrong size, state, format or
+configuration; what is left are arguments no valid program passes (AGENT-README, LIMITS).
+None has an upstream fix in wgpu-native (trunk of 2026-12-04). The patches build on each
+other in this order: they change neighbouring code.
+
+0016-wgpu-native-default-handlers-log.patch
+    wgpu-native/src/lib.rs: the default uncaptured-error and device-lost handlers log
+    (wgpuSetLogCallback) instead of panicking, a device descriptor without a device-lost
+    callback gets the default handler too, and releasing a lost device or a surface
+    texture whose discard fails logs. The handler functions keep their names:
+    codebrix-wgpu/bridge/bridge.rs compares with them (fault listeners run before a
+    default handler). Fenced by DefaultFaultHandlerTests.
+
+0017-wgpu-native-unknown-features.patch
+    wgpu-native/src/lib.rs + conv.rs: a device request with a feature the engine does
+    not know fails and names it (it was skipped). WGPUFeatureName_CoreFeaturesAndLimits
+    is answered from wgpu's downlevel capabilities, for adapters, devices and requests.
+    Fenced by DeviceFeatureTests.
+
+0018-wgpu-native-query-set-destroy.patch
+    wgpu-native/src/lib.rs: wgpuQuerySetDestroy no longer drops the id that the release
+    drops again; the memory goes with the last release. Fenced by QuerySetTests.
+
+0019-wgpu-native-unimplemented-functions.patch
+    wgpu-native/src/unimplemented.rs: what the engine cannot do fails as webgpu.h says
+    (wgpuInstanceWaitAny, wgpuDeviceGetLostFuture, external textures) or does nothing
+    (the SetLabel functions); wgpuTextureGetTextureBindingViewDimension is Undefined, as
+    on every core device. Fenced by UnsupportedFunctionTests.
+
+0020-wgpu-native-queries.patch
+    wgpu-native/src/lib.rs + unimplemented.rs: wgpuDeviceGetAdapterInfo, the instance
+    features and the WGSL language features; wgpuCreateInstance returns NULL for timed
+    waits or an instance feature it lacks. wgpuGetProcAddress moves to
+    codebrix-wgpu/src/codebrix.rs. Fenced by EngineQueryTests. A bump that makes naga's
+    list of WGSL language extensions grow fails to compile until the list here follows.
+
+0021-wgpu-native-buffer-mapping.patch
+    wgpu-native/src/lib.rs + unimplemented.rs: a refused mapped range is NULL / Error and
+    a log message; wgpuBufferReadMappedRange, wgpuBufferWriteMappedRange and
+    wgpuBufferGetMapState (the state is followed in the buffer handle, wgpu-core has no
+    query for it). Fenced by BufferMappedRangeTests.
+
+0022-wgpu-native-async-pipelines.patch
+    wgpu-native/src/lib.rs + unimplemented.rs: the two asynchronous pipeline functions,
+    over the code of the synchronous ones; they call back before they return, and a
+    failure goes to the callback only. Fenced by PipelineAsyncTests.
+
+0023-wgpu-native-compilation-info.patch
+    wgpu-native/src/lib.rs + unimplemented.rs: wgpuShaderModuleGetCompilationInfo, from
+    the errors kept at creation. A SPIR-V or GLSL module that failed to parse can now be
+    used: the pipeline creation is a validation error (it ended the process). Fenced by
+    ShaderCompilationInfoTests.
+
+0024-wgpu-native-nonfatal-submit.patch
+    wgpu-native/src/lib.rs: a failed wgpuQueueSubmit / wgpuQueueSubmitForIndex goes to the
+    device's error path; a command buffer that was finished but never submitted is freed
+    with its last reference (it leaked). Fenced by QueueSubmitTests.
+
+0025-wgpu-native-device-loss-budget.patch
+    wgpu-native/src/conv.rs: WGPUInstanceExtras.budgetForDeviceLoss is read
+    (budgetForDeviceCreation was used in its place). Fenced by DefaultFaultHandlerTests
+    (the lost device).
+
+0026-wgpu-native-render-bundle-encoder.patch
+    wgpu-native/src/lib.rs: a render bundle encoder keeps the bind groups, pipelines and
+    buffers recorded into it until it is finished or released (wgpu-core looks them up at
+    finish: releasing one before that ended the process), and wgpuRenderBundleEncoderFinish
+    reports invalid commands through the device's error path. Fenced by RenderBundleTests.
+
+0027-wgpu-native-device-lost-callback.patch
+    wgpu-native/src/lib.rs: the device-lost callback runs exactly once per device, from
+    wgpu-core's device_set_device_lost_closure: Destroyed for wgpuDeviceDestroy and for the
+    last release (with a null device; the release now destroys the device, as webgpu.h says),
+    Unknown for a real loss, CallbackCancelled when the instance is released first. It ran
+    only for errors that are a bare DeviceError::Lost, and for each of them. The callback is
+    made with nothing locked. After it the uncaptured-error callback does not run any more.
+    codebrix-wgpu/bridge/bridge.rs hooks its handler for the fault listeners. Fenced by
+    DeviceLossTests.
+
+0028-wgpu-native-nonfatal-surfaces.patch
+    wgpu-native/src/lib.rs + conv.rs: wgpuInstanceCreateSurface returns NULL,
+    wgpuSurfaceConfigure reports a device error and leaves the surface unconfigured,
+    wgpuSurfaceGetCurrentTexture answers with the Error status; a surface may be configured,
+    unconfigured or released while its texture is held. Fenced by SurfaceFailureTests.
+
+0029-wgpu-hal-vulkan-surfaces.patch
+    wgpu-hal/src/vulkan/instance.rs + swapchain/native.rs: a surface the driver refuses to
+    create is an error (on Android: the window is in use), and a surface configured with
+    another device gives its old swapchain back to the old one. The first half is in
+    gfx-rs/wgpu trunk; no test provokes it. The second is run by SurfaceFailureTests
+    (a_surface_of_a_destroyed_device_...), which cannot tell a driver that tolerates the
+    wrong device from a right one.
+
+0030-wgpu-native-render-bundle-formats.patch
+    wgpu-native/src/lib.rs: a render bundle encoder with impossible formats or sample counts
+    is a device error and an encoder that can be used without harm. Fenced by
+    RenderBundleTests.
+
+0031-wgpu-native-zero-sizes.patch
+    wgpu-native/src/lib.rs + conv.rs: sizes, counts and strides of 0, a missing
+    depthWriteEnabled and the default view dimension of texture layouts no longer end the
+    process. Fenced by ZeroSizeTests.
+
+0032-wgpu-hal-vulkan-color-target-input-attachment.patch
+    wgpu-hal/src/vulkan/device.rs: images of single-sampled colour targets also get the
+    input-attachment usage, without which Skia's Graphite renderer cannot draw into the
+    engine's textures. Not depth (measured: up to 55 % slower on an Intel GPU), not
+    multisampled. ColorTargetTests draws to every kind of target; the usage itself shows only
+    to Skia and to Vulkan's validation layer.
+
+0033 to 0039: WGSL's subgroups as the standard has them (W3C Candidate Recommendation Draft of
+2026-11-28). Fenced by SubgroupTests (GPU), naga-tests/ (the texts of every back end, the
+errors) and two checks of the smoke test.
+
+0033-naga-enable-subgroups.patch
+    naga: `enable subgroups;` where the adapter has the operations, and filters of the
+    diagnostic subgroup_uniformity, which never triggers here. The operations still work
+    without the directive.
+
+0034-naga-subgroup-elect.patch
+    naga: subgroupElect(), in the validator and every back end.
+
+0035-naga-subgroup-index-types.patch
+    naga: an invocation id may be an i32 or an unsuffixed number, a delta or mask an
+    unsuffixed number; constants and override expressions out of range are errors.
+
+0036-naga-subgroup-ids.patch
+    naga + a list in wgpu-native/src/lib.rs: subgroup_id and subgroup_invocation_id in
+    workgroups of any shape. They were refused because naga's HLSL computed the subgroup id
+    from the thread's index, which is right only when waves hold consecutive threads. HLSL now
+    counts the waves. The WGSL language feature subgroup_id.
+
+0037-naga-subgroup-bitwise-and-ballot.patch
+    naga: subgroupAnd / Or / Xor of i32 in HLSL (its functions take unsigned integers only);
+    ballots of 64 invocations in MSL. The second half is in gfx-rs/wgpu trunk.
+
+0038-wgpu-hal-vulkan-subgroup-extended-types.patch
+    wgpu-hal/src/vulkan/adapter.rs: Vulkan's shaderSubgroupExtendedTypes, without which
+    subgroup operations on f16 and 64-bit integers are not allowed (the validation layer says
+    so; drivers seen so far run them all the same).
+
+0039-wgpu-native-subgroups-feature.patch
+    wgpu-native/src/lib.rs + conv.rs: WGPUFeatureName_Subgroups beside
+    WGPUNativeFeature_Subgroup. codebrix-wgpu/src/codebrix.rs has the same rule for adopted
+    Vulkan devices (lacks_standard_subgroups).
+
+0040-wgpu-native-dynamic-dxc.patch
+    wgpu-native/src/conv.rs: WGPUDx12Compiler_Dxc without a path looks for dxcompiler.dll, as
+    wgpu.h says; it ended the process. Direct3D 12 only; not fenced by a test.
+
+0041-wgpu-native-abort-pending-maps.patch
+    wgpu-native/src/lib.rs: a map still pending when its device is destroyed, released for
+    the last time or lost calls back with Aborted, as webgpu.h says. It was reported as
+    Success with a NULL range. Fenced by PendingMapTests.
+
+0042-wgpu-native-late-bundle-finish.patch
+    wgpu-native/src/lib.rs: wgpuRenderBundleEncoderFinish after the last release of the
+    device is an error that is logged and gives an invalid bundle; it ended the process.
+    The encoder shares the holder of wgpu-core's device id with the device. Fenced by
+    RenderBundleTests.
+
+0043-wgpu-hal-vulkan-handed-out-images.patch
+    wgpu-hal/src/vulkan/ + wgpu-native/src/lib.rs: the VkImage and the memory of a texture
+    that wgpuCodebrixTextureGetVulkanInfo gave to the application survive the loss of the
+    device until the texture's last release or wgpuTextureDestroy. The poll after a loss
+    freed them under the application's own GPU work. codebrix-wgpu/bridge/bridge.rs
+    (hand_out_image) and src/codebrix.rs set it. Fenced by HandedOutImageTests.
 
 Record a new patch in UPSTREAM.txt and BUILD-PROVENANCE.txt.

@@ -166,10 +166,11 @@ GraphicsContext : IDisposable, IWebGpuDeviceSource   (not thread-safe; one threa
   BeginFrame(IWebGpuTextureTarget, GpuTexture depth = null)
                                     frame inside a shared texture target's
                                     pass; Submit ends the pass
-  HasUncapturedErrorHandler         false = uncaptured errors are fatal
+  HasUncapturedErrorHandler         false = uncaptured errors are only logged
   Dispose()     releases every tracked resource still alive (newest first),
                 then queue, device, adapter, instance (only its references
-                for a wrapped device)
+                for a wrapped device). The last reference of a device
+                DESTROYS it: see LIMITS, AFTER DISPOSE
 
   Resource factories (all tracked; all validate inside an error scope and
   throw GraphicsException carrying WebGPU's validation message):
@@ -2142,6 +2143,10 @@ GpuQuerySet: Handle, Type, IsPipelineStatistics, Count, Statistics,
   ValuesPerQuery, ResolvedSize, IsWrapped
 GraphicsFrame: ResolveQuerySet(set, first, count, buffer, offset = 0),
   WriteTimestamp(set, index)    needs NativeFeature.TimestampQueryInsideEncoders
+  A query nothing has written resolves to 0. The library sees only its own
+  writes: after you read GpuQuerySet.Handle (for raw calls), and for a wrapped
+  set, write every query yourself before you resolve it - on some drivers the
+  GPU otherwise waits for many seconds.
 RenderPass: BeginOcclusionQuery(index) / EndOcclusionQuery(),
   BeginPipelineStatisticsQuery(set, index) / EndPipelineStatisticsQuery(),
   WriteTimestamp(set, index)    needs NativeFeature.TimestampQueryInsidePasses
@@ -2153,6 +2158,7 @@ GpuTimer (CreateTimer(capacity = 16); needs FeatureName.TimestampQuery)
   Resolve(frame)                once per frame, outside passes, then submit
   TryReadMilliseconds(Span<double>) (no allocation) / ReadMilliseconds()
   GetLastTicks(), QuerySet, Capacity
+  A slot not written since the last Resolve reads 0.
 
   using GpuTimer timer = gpu.CreateTimer(2);
   RenderPassOptions timed = new RenderPassOptions { Timestamps = timer.Pass(0) };
@@ -2409,7 +2415,8 @@ Rules of the texture target:
 The Skia device installs the uncaptured-error callback for the shared device
 (HasUncapturedErrorHandler is true for WebGpuSkiaDevice.Create): read errors
 with skia.TakeUncapturedErrors(); the wrapped Graphics context receives none.
-A device the Skia package ADOPTED reports false: uncaptured errors are fatal.
+A device the Skia package ADOPTED reports false: uncaptured errors are only
+logged by the engine.
 
 The raw-handle path still works: Wrap(Device, Queue, Instance, Adapter),
 BeginFrame(target.BeginWebGpuPass()) ... target.EndWebGpuPass().
@@ -2428,14 +2435,15 @@ linking rules per operating system and the load-order rule).
     came from an IWebGpuDeviceSource (GraphicsContext.Wrap(source)), fill
     the hand-off from that source: CodebrixDeviceHandoff.Fill(source, p).
     The context keeps owning the handles; a module that keeps one longer
-    takes its own reference (*AddRef).
+    takes its own reference (*AddRef) of it AND of the device: a reference of
+    the queue or a texture alone does not keep the device alive.
   * A frame: between passes, frame.Encoder is the encoder a module records
     into (no render or compute pass of yours may be open). On a texture
     target frame, CodebrixFrameHandoff.Fill(target, frame.Encoder, p)
     describes the target and that encoder in one struct.
   * Uncaptured errors: gpu.HasUncapturedErrorHandler false (adopted devices,
-    sources without a handler) means a module's uncaptured error ends the
-    process - the module wraps object creation in error scopes.
+    sources without a handler) means a module's uncaptured error is only
+    logged - the module wraps object creation in error scopes.
   * Validation happens where the frame is finished: frame.Submit() throws
     GraphicsException for invalid module commands too (texture target
     frames: the target's own check).
@@ -2581,16 +2589,15 @@ LIMITS
     together is FATAL in the native library (the process ends). The library
     checks sizes, formats and present modes against the surface's
     capabilities first; it cannot check the handles themselves.
-  * A device whose owner installed no uncaptured-error callback ends the
-    process on an uncaptured validation error (HasUncapturedErrorHandler is
-    false). Devices created by GraphicsContext.Create and by
-    WebGpuSkiaDevice.Create always have one; object creation through this
+  * A device whose owner installed no uncaptured-error callback only logs an
+    uncaptured validation error (HasUncapturedErrorHandler is false). Devices
+    created by GraphicsContext.Create and by WebGpuSkiaDevice.Create always have one; object creation through this
     library always runs inside an error scope.
   * A frame on a shared texture target (BeginFrame(IWebGpuTextureTarget)) or
     on any borrowed encoder is submitted by the encoder's owner, so only the
     owner can check it. WebGpuSkiaTarget does (frame.Submit() rethrows its
     WebGpuSkiaValidationException; nothing is submitted); an owner that
-    submits unchecked ends the process on invalid commands.
+    submits unchecked gets a validation error of the device instead.
   * GpuTexture.Write / CreateTextureFromRgba generate mipmaps on the CPU, for
     RGBA8 / BGRA8 only (a box filter on the stored bytes); image loading and
     GraphicsContext.GenerateMipmaps generate them on the GPU (sRGB-correct).
@@ -2602,24 +2609,46 @@ LIMITS
     shades in linear space and encodes for 8/10-bit UNORM targets itself.
   * Not thread-safe: one context per thread. Task-returning members
     (WhenSubmittedWorkDoneAsync, MapAsync) complete on the thread pool.
-  * The native engine ends the process on some errors no error scope can
-    catch; the library checks them first:
-      - submitting invalid commands: GraphicsFrame.Submit / Finish validate
-        and throw GraphicsException instead;
-      - finishing an invalid render bundle: RenderBundleBuilder.Finish
-        rehearses the commands in a throwaway pass and throws instead;
-      - a bad mapped-range request: GpuBuffer checks state, alignment and
-        range first;
-      - creating a bundle encoder with impossible formats or sample counts:
-        checked by CreateRenderBundle.
-    Still fatal (cannot be checked): submitting work that uses a buffer while
-    it is mapped, or a destroyed buffer or texture (Destroy) - finish such
-    work, then destroy.
+  * Submitting invalid commands: GraphicsFrame.Submit / Finish validate and
+    throw GraphicsException; nothing is submitted. Submitting work that uses a
+    buffer while it is mapped, or a destroyed buffer or texture (Destroy), is
+    an uncaptured validation error and the work does not run.
+  * AFTER A DEVICE LOSS (IsLost). The engine frees the buffers and textures of a
+    lost or destroyed device, mapped ones included. Every read-back (Read,
+    ReadPixels, ReadRegion, ReadRgba, GpuTimer), Map, GetMappedRange and
+    everything built on it, CreateMappedBuffer, CreateInitializedBuffer and
+    UploadTexture throw GraphicsException; a MapAsync task faults with one; a
+    FrameTimer gets no more GPU times, without an error. A span taken from
+    GetMappedRange BEFORE the loss is dead: using it can end the process, so ask
+    again after every call that waits for the GPU. Dispose works as always. The
+    VkImage GpuTexture.TryGetVulkanInfo returned survives until that GpuTexture is
+    disposed: dispose it only when your own GPU work on the image has finished.
+  * AFTER DISPOSE. Releasing the last reference of a WebGPU device destroys
+    it, and GraphicsContext.Dispose releases the context's. After it:
+      - a Device handle you copied from the context must not be passed to any
+        function, unless you called Native.WebGpu.DeviceAddRef on it before
+        (or another owner still holds one, as with Wrap). With your own
+        reference it keeps working until your own DeviceRelease, but its
+        uncaptured errors reach nobody any more: use error scopes;
+      - without one, a queue, buffer or texture you still hold does nothing
+        any more; the engine's log says "Parent device is lost". The context
+        does not track raw objects: release them before you dispose it;
+        releasing them later is safe and still needed;
+      - Dispose waits for the submitted GPU work when it drops the last
+        reference. A task of WhenSubmittedWorkDoneAsync or MapAsync that is
+        still open holds its own reference until it completes, and the device
+        is then destroyed on a thread-pool thread: await such tasks first;
+      - the application's own device behind an adopted context (IsAdopted), and
+        the images wrapped from it, are untouched. Dispose the context before
+        you destroy that device.
+    The full rules are in the guide of CodeBrix.WebGpu.Native, DEVICE LIFETIME.
+  * RenderBundleBuilder.Finish rehearses the commands in a throwaway pass and
+    throws when they are invalid.
   * A context that adopted a native device (IsAdopted) has no uncaptured-error
     handler: object creation is still checked, but any other uncaptured error
-    ends the process.
-  * Not available on the engine this package ships (calling them in the raw
-    binding ends the process), so the library offers no wrapper:
+    is only logged by the engine.
+  * Not offered by the library, because the engine this package ships cannot
+    do it or because the library has its own way:
       - setting a label after creation (every *SetLabel function): labels go
         through the creation methods' label parameters;
       - shader compilation info (diagnostics come from the creation methods'
@@ -2634,8 +2663,8 @@ LIMITS
       - the device's adapter info (use AdapterInfo, read from the adapter);
       - the texture-binding view dimension query;
       - external textures (no creation path).
-  * Destroying a query set early is not offered: on this engine a destroyed
-    query set ends the process when it is released. Dispose it instead.
+  * Destroying a query set early is not offered: on this engine it would free
+    nothing before the release. Dispose it instead.
   * GPU timing on Metal (macOS) is unreliable - GpuTimer, timestamp query
     sets, PassTimestamps and WriteTimestamp. Nothing fails or crashes and
     rendering is unaffected; the timestamps themselves go missing. Why: Metal
@@ -2749,6 +2778,9 @@ COMMON PITFALLS TO AVOID
   * Starting a second GraphicsFrame on the same borrowed encoder: use one
     frame per encoder.
   * Disposing a texture a batch still draws this frame (End throws).
+  * Using a raw Device, Queue, buffer or texture after GraphicsContext.Dispose
+    without an own DeviceAddRef: the device is destroyed (LIMITS, AFTER
+    DISPOSE).
   * Forgetting that the pass target's formats pick the pipeline: a pass with a
     depth view needs pipelines built WithDepth(sameFormat), and a 4-sample
     target needs pipelines built WithSampleCount(4) - the batch and
@@ -2771,7 +2803,8 @@ COMMON PITFALLS TO AVOID
     GraphicsContextOptions; the adapter merely supporting them is not enough.
   * Rows of buffer/texture copies that are not multiples of 256 bytes - use
     TextureCopyLayout.AlignedBytesPerRow, or UploadTexture / WriteRegion.
-  * Using a span from GetMappedRange after Unmap.
+  * Using a span from GetMappedRange after Unmap, or after the device was lost
+    (LIMITS, AFTER A DEVICE LOSS).
   * Resolving queries into a buffer without BufferUsage.QueryResolve, or at
     an offset that is not a multiple of 256.
   * Building a render bundle per frame: bundles are recorded once (Finish

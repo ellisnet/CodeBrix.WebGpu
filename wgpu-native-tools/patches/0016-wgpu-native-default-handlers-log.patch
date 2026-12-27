@@ -1,0 +1,85 @@
+CodeBrix patch 0016 - the default fault handlers log (wgpu-native/src/lib.rs)
+
+WHAT: the default uncaptured-error handler and the default device-lost handler write the message to
+the engine's log (log::error!, delivered to wgpuSetLogCallback's callback) instead of panicking, which
+is a process abort at the C boundary. A device descriptor without a device-lost callback gets the
+default handler, as a request without a descriptor does (it had none: the loss was silent). Releasing
+a lost device (the wait in WGPUDeviceImpl::drop fails) and releasing a surface texture whose discard
+fails log too, instead of aborting.
+WHY: one validation error in a device without a callback - which webgpu.h allows, and which an adopted
+device always is - ended the application. The two handler functions keep their names and stay the ones
+codebrix-wgpu/bridge/bridge.rs compares with (HostFaultHandlers::uncaptured_is_default / lost_is_default):
+the fault-listener fan-out depends on that.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -189,7 +189,8 @@ impl Drop for WGPUDeviceImpl {
+             // pre v27 this would wait for 60 seconds instead of waiting indefinitely
+             match context.device_poll(self.id, wgt::PollType::wait_indefinitely()) {
+                 Ok(_) => (),
+-                Err(err) => handle_error_fatal(err, "WGPUDeviceImpl::drop"),
++                // CodeBrix (patches/0016): releasing a lost device is legal, it ended the process.
++                Err(err) => log::error!("wgpuDeviceRelease: {}", format_error(&err)),
+             }
+ 
+             context.device_drop(self.id);
+@@ -374,7 +375,8 @@ impl Drop for WGPUTextureImpl {
+             if !self.has_surface_presented.load(atomic::Ordering::SeqCst) {
+                 match self.context.surface_texture_discard(surface_id) {
+                     Ok(_) => (),
+-                    Err(cause) => handle_error_fatal(cause, "wgpuTextureRelease"),
++                    // CodeBrix (patches/0016): logged, it ended the process.
++                    Err(cause) => log::error!("wgpuTextureRelease: {}", format_error(&cause)),
+                 }
+             }
+         }
+@@ -418,8 +420,8 @@ unsafe extern "C" fn default_uncaptured_error_handler(
+     _userdata2: *mut ::std::os::raw::c_void,
+ ) {
+     let message = string_view_into_str(message).unwrap_or("");
+-    log::warn!("Handling wgpu uncaptured errors as fatal by default");
+-    panic!("wgpu uncaptured error:\n{message}\n");
++    // CodeBrix (patches/0016): logged (wgpuSetLogCallback), it ended the process.
++    log::error!("wgpu uncaptured error (the device has no uncaptured-error callback):\n{message}");
+ }
+ const DEFAULT_UNCAPTURED_ERROR_HANDLER: UncapturedErrorCallback = UncapturedErrorCallback {
+     callback: Some(default_uncaptured_error_handler),
+@@ -434,8 +436,8 @@ unsafe extern "C" fn default_device_lost_handler(
+     _userdata2: *mut ::std::os::raw::c_void,
+ ) {
+     let message = string_view_into_str(message).unwrap_or("");
+-    log::warn!("Handling wgpu device lost errors as fatal by default");
+-    panic!("wgpu device lost error:\n{message}\n");
++    // CodeBrix (patches/0016): logged (wgpuSetLogCallback), it ended the process.
++    log::error!("wgpu device lost (the device has no device-lost callback):\n{message}");
+ }
+ const DEFAULT_DEVICE_LOST_HANDLER: DeviceLostCallback = DeviceLostCallback {
+     callback: Some(default_device_lost_handler),
+@@ -703,7 +705,7 @@ fn handle_error(
+         }
+         // CodeBrix (patches/0003): Internal and (wrapped) OutOfMemory from core's classification.
+         // DeviceLost keeps the bare-DeviceError rule above: reclassifying wrapped losses would run
+-        // the device-lost callback (wgpu's default one ends the process) on every later call.
++        // the device-lost callback on every later call.
+         match webgpu_error_type_of(source) {
+             Some(wgt::error::ErrorType::Internal) => {
+                 let description =
+@@ -929,9 +931,13 @@ pub unsafe extern "C" fn wgpuAdapterRequestDevice(
+                 map_device_descriptor((descriptor, base_limits),
+                 WGPUSType_DeviceExtras => native::WGPUDeviceExtras)
+             );
+-            let device_lost_handler = DeviceLostCallback {
+-                callback: descriptor.deviceLostCallbackInfo.callback,
+-                userdata: new_userdata!(descriptor.deviceLostCallbackInfo),
++            // CodeBrix (patches/0016): no callback is the default handler, as without a descriptor.
++            let device_lost_handler = match descriptor.deviceLostCallbackInfo.callback {
++                None => DEFAULT_DEVICE_LOST_HANDLER,
++                callback => DeviceLostCallback {
++                    callback,
++                    userdata: new_userdata!(descriptor.deviceLostCallbackInfo),
++                },
+             };
+             (desc, device_lost_handler, error_callback)
+         }

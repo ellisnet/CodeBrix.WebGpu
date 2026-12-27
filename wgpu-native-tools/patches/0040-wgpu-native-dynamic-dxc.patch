@@ -1,0 +1,22 @@
+CodeBrix patch 0040 - WGPUDx12Compiler_Dxc without a path (wgpu-native/src/conv.rs)
+
+WHAT: WGPUInstanceExtras with dx12ShaderCompiler = Dxc and no dxcPath looks for dxcompiler.dll the way Windows
+finds DLLs, as wgpu.h says it does. If there is none, the instance has no Direct3D 12 adapter.
+WHY: it asked for a DXC linked into the library. This library has none, and wgpu-hal panics then, which ends the
+process.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (read 2026-12-27) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/conv.rs
++++ b/wgpu-native/src/conv.rs
+@@ -379,7 +379,9 @@
+                 Some(dxc_path) => wgt::Dx12Compiler::DynamicDxc {
+                     dxc_path: dxc_path.to_string(),
+                 },
+-                _ => wgt::Dx12Compiler::StaticDxc,
++                // CodeBrix (patches/0040): what wgpu.h says; StaticDxc ended the process, because this
++                // library has no DXC inside.
++                _ => wgt::Dx12Compiler::default_dynamic_dxc(),
+             },
+             _ => wgt::Dx12Compiler::default(),
+         };

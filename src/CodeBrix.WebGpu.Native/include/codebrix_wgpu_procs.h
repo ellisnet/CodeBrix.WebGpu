@@ -4,8 +4,8 @@
 //   d6079ccf2131cbc608f1d43cb41ee935b4b799b85dc3498f4f5b1a3ecae9e6a7  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/schema.json
 //   f9e2ef6f1b5f91ad1c077c15c6fba5f55e6f52935af2adef40bc5597b06bb5ca  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/webgpu.yml
 //   183a0ac74481dcfee98821d890058dec9e6ff167d95475e524ae2b6de674af51  wgpu-native-tools/specs/wgpu.yml
-//   2784405e2cfa2600e8b0382ad2b80a4da3e0abc1a075dcae076408488c4ce4cb  wgpu-native-tools/specs/codebrix.yml
-//   59fbcc4895d378814f4409a36e9864a722394dc4995a04cdc814702c66e10740  wgpu-native-tools/specs/proc-table-notes.txt
+//   068de7b809d31b26a09aaece6114cb3383368d884a64583ea519bd834edf1794  wgpu-native-tools/specs/codebrix.yml
+//   e99d8f02a2b31ad4aa6e06dfa0d2ae50285de9349fb36c676e01aae19efa3d22  wgpu-native-tools/specs/proc-table-notes.txt
 
 /**
  * @file codebrix_wgpu_procs.h
@@ -72,7 +72,7 @@ typedef struct WGPUCodebrixProcTable {
     void (*adapterInfoFreeMembers)(WGPUAdapterInfo adapterInfo);
     /** wgpuAdapterRelease. */
     void (*adapterRelease)(WGPUAdapter adapter);
-    /** wgpuAdapterRequestDevice. ABORTS on the first uncaptured error when DeviceDescriptor.uncapturedErrorCallbackInfo.callback is not set (the default handler ends the process). */
+    /** wgpuAdapterRequestDevice. NOTE: a required feature the engine does not know fails the request. The device-lost callback runs once, whatever its mode, inside the call that finds the loss. Without DeviceDescriptor.uncapturedErrorCallbackInfo.callback, uncaptured errors are only logged (wgpuSetLogCallback). */
     WGPUFuture (*adapterRequestDevice)(WGPUAdapter adapter, WGPUDeviceDescriptor const * descriptor, WGPURequestDeviceCallbackInfo callbackInfo);
     /** wgpuBindGroupAddRef. */
     void (*bindGroupAddRef)(WGPUBindGroup bindGroup);
@@ -80,37 +80,37 @@ typedef struct WGPUCodebrixProcTable {
     void (*bindGroupLayoutAddRef)(WGPUBindGroupLayout bindGroupLayout);
     /** wgpuBindGroupLayoutRelease. */
     void (*bindGroupLayoutRelease)(WGPUBindGroupLayout bindGroupLayout);
-    /** wgpuBindGroupLayoutSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuBindGroupLayoutSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*bindGroupLayoutSetLabel)(WGPUBindGroupLayout bindGroupLayout, WGPUStringView label);
     /** wgpuBindGroupRelease. */
     void (*bindGroupRelease)(WGPUBindGroup bindGroup);
-    /** wgpuBindGroupSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuBindGroupSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*bindGroupSetLabel)(WGPUBindGroup bindGroup, WGPUStringView label);
     /** wgpuBufferAddRef. */
     void (*bufferAddRef)(WGPUBuffer buffer);
     /** wgpuBufferDestroy. */
     void (*bufferDestroy)(WGPUBuffer buffer);
-    /** wgpuBufferGetConstMappedRange. ABORTS when the buffer is not mapped (for this mode) or the offset/size is misaligned (8/4) or out of range. */
+    /** wgpuBufferGetConstMappedRange. NOTE: returns NULL and logs when the buffer is not mapped or the offset/size is misaligned (8/4) or out of range. */
     void const * (*bufferGetConstMappedRange)(WGPUBuffer buffer, size_t offset, size_t size);
-    /** wgpuBufferGetMapState. ABORTS: not implemented by the engine (track the map state yourself). */
+    /** wgpuBufferGetMapState. */
     WGPUBufferMapState (*bufferGetMapState)(WGPUBuffer buffer);
-    /** wgpuBufferGetMappedRange. ABORTS when the buffer is not mapped (for this mode) or the offset/size is misaligned (8/4) or out of range. */
+    /** wgpuBufferGetMappedRange. NOTE: returns NULL and logs when the buffer is not mapped or the offset/size is misaligned (8/4) or out of range; a buffer mapped for reading is accepted. */
     void * (*bufferGetMappedRange)(WGPUBuffer buffer, size_t offset, size_t size);
     /** wgpuBufferGetSize. */
     uint64_t (*bufferGetSize)(WGPUBuffer buffer);
     /** wgpuBufferGetUsage. */
     WGPUBufferUsage (*bufferGetUsage)(WGPUBuffer buffer);
-    /** wgpuBufferMapAsync. */
+    /** wgpuBufferMapAsync. NOTE: a map still pending when the device is destroyed, released for the last time or lost calls back with WGPUMapAsyncStatus_Aborted; one asked for afterwards calls back inside the call with WGPUMapAsyncStatus_Error. */
     WGPUFuture (*bufferMapAsync)(WGPUBuffer buffer, WGPUMapMode mode, size_t offset, size_t size, WGPUBufferMapCallbackInfo callbackInfo);
-    /** wgpuBufferReadMappedRange. ABORTS: not implemented by the engine (use wgpuBufferGetConstMappedRange). */
+    /** wgpuBufferReadMappedRange. NOTE: returns WGPUStatus_Error and logs when the buffer is not mapped or the range is misaligned (8/4) or out of range. */
     WGPUStatus (*bufferReadMappedRange)(WGPUBuffer buffer, size_t offset, void * data, size_t size);
     /** wgpuBufferRelease. */
     void (*bufferRelease)(WGPUBuffer buffer);
-    /** wgpuBufferSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuBufferSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*bufferSetLabel)(WGPUBuffer buffer, WGPUStringView label);
     /** wgpuBufferUnmap. */
     void (*bufferUnmap)(WGPUBuffer buffer);
-    /** wgpuBufferWriteMappedRange. ABORTS: not implemented by the engine (use wgpuBufferGetMappedRange). */
+    /** wgpuBufferWriteMappedRange. NOTE: returns WGPUStatus_Error and logs when the buffer is not mapped for writing or the range is misaligned (8/4) or out of range. */
     WGPUStatus (*bufferWriteMappedRange)(WGPUBuffer buffer, size_t offset, void const * data, size_t size);
     /** wgpuCodebrixAdapterGetDownlevelCapabilities. */
     WGPUStatus (*codebrixAdapterGetDownlevelCapabilities)(WGPUAdapter adapter, WGPUCodebrixDownlevelCapabilities * capabilities);
@@ -138,7 +138,7 @@ typedef struct WGPUCodebrixProcTable {
     WGPUStatus (*codebrixDeviceGetVulkanInfo)(WGPUDevice device, WGPUCodebrixVulkanDeviceInfo * info);
     /** wgpuCodebrixDevicePoll. */
     WGPUStatus (*codebrixDevicePoll)(WGPUDevice device, WGPUBool wait, uint64_t timeoutNs, uint64_t const * submissionIndex, WGPUCodebrixPollResult * result);
-    /** wgpuCodebrixDeviceRemoveFaultListener. */
+    /** wgpuCodebrixDeviceRemoveFaultListener. NOTE: finds the listener by its id; the device is only compared and may be NULL or released already. */
     WGPUStatus (*codebrixDeviceRemoveFaultListener)(WGPUDevice device, uint64_t listenerId);
     /** wgpuCodebrixGetApiVersion. */
     uint32_t (*codebrixGetApiVersion)(void);
@@ -150,9 +150,9 @@ typedef struct WGPUCodebrixProcTable {
     WGPUStatus (*codebrixGetStructLayout)(WGPUStringView structName, size_t * size, size_t * alignment);
     /** wgpuCodebrixInstanceAdoptD3d12Device. UNSUPPORTED: always returns WGPUStatus_Error with this engine. */
     WGPUStatus (*codebrixInstanceAdoptD3d12Device)(WGPUInstance instance, WGPUCodebrixD3d12AdoptDescriptor const * descriptor, WGPUAdapter * adapter, WGPUDevice * device);
-    /** wgpuCodebrixInstanceAdoptMetalDevice. ABORTS on the first uncaptured error: the adopted device has the default uncaptured-error handler (use error scopes). */
+    /** wgpuCodebrixInstanceAdoptMetalDevice. NOTE: the adopted device has the default uncaptured-error handler, which only logs (wgpuSetLogCallback): use error scopes or a fault listener. */
     WGPUStatus (*codebrixInstanceAdoptMetalDevice)(WGPUInstance instance, WGPUCodebrixMetalAdoptDescriptor const * descriptor, WGPUAdapter * adapter, WGPUDevice * device);
-    /** wgpuCodebrixInstanceAdoptVulkanDevice. ABORTS on the first uncaptured error: the adopted device has the default uncaptured-error handler (use error scopes). */
+    /** wgpuCodebrixInstanceAdoptVulkanDevice. NOTE: the adopted device has the default uncaptured-error handler, which only logs (wgpuSetLogCallback): use error scopes or a fault listener. */
     WGPUStatus (*codebrixInstanceAdoptVulkanDevice)(WGPUInstance instance, WGPUCodebrixVulkanAdoptDescriptor const * descriptor, WGPUAdapter * adapter, WGPUDevice * device);
     /** wgpuCodebrixPipelineCacheAddRef. */
     void (*codebrixPipelineCacheAddRef)(WGPUCodebrixPipelineCache codebrixPipelineCache);
@@ -164,7 +164,7 @@ typedef struct WGPUCodebrixProcTable {
     WGPUStatus (*codebrixSetMetalPreciseMath)(WGPUBool enabled);
     /** wgpuCodebrixTextureGetD3d12Info. */
     WGPUStatus (*codebrixTextureGetD3d12Info)(WGPUTexture texture, WGPUCodebrixD3d12TextureInfo * info);
-    /** wgpuCodebrixTextureGetVulkanInfo. */
+    /** wgpuCodebrixTextureGetVulkanInfo. NOTE: the image survives a loss of the device from this call on, until the texture's last release or wgpuTextureDestroy; WGPUStatus_Error once the device is lost. */
     WGPUStatus (*codebrixTextureGetVulkanInfo)(WGPUTexture texture, WGPUCodebrixVulkanTextureInfo * info);
     /** wgpuCodebrixVulkanAdoptRequirementsFreeMembers. */
     void (*codebrixVulkanAdoptRequirementsFreeMembers)(WGPUCodebrixVulkanAdoptRequirements codebrixVulkanAdoptRequirements);
@@ -174,7 +174,7 @@ typedef struct WGPUCodebrixProcTable {
     void (*commandBufferAddRef)(WGPUCommandBuffer commandBuffer);
     /** wgpuCommandBufferRelease. */
     void (*commandBufferRelease)(WGPUCommandBuffer commandBuffer);
-    /** wgpuCommandBufferSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuCommandBufferSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*commandBufferSetLabel)(WGPUCommandBuffer commandBuffer, WGPUStringView label);
     /** wgpuCommandEncoderAddRef. */
     void (*commandEncoderAddRef)(WGPUCommandEncoder commandEncoder);
@@ -206,7 +206,7 @@ typedef struct WGPUCodebrixProcTable {
     void (*commandEncoderRelease)(WGPUCommandEncoder commandEncoder);
     /** wgpuCommandEncoderResolveQuerySet. */
     void (*commandEncoderResolveQuerySet)(WGPUCommandEncoder commandEncoder, WGPUQuerySet querySet, uint32_t firstQuery, uint32_t queryCount, WGPUBuffer destination, uint64_t destinationOffset);
-    /** wgpuCommandEncoderSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuCommandEncoderSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*commandEncoderSetLabel)(WGPUCommandEncoder commandEncoder, WGPUStringView label);
     /** wgpuCommandEncoderWriteTimestamp. */
     void (*commandEncoderWriteTimestamp)(WGPUCommandEncoder commandEncoder, WGPUQuerySet querySet, uint32_t queryIndex);
@@ -234,7 +234,7 @@ typedef struct WGPUCodebrixProcTable {
     void (*computePassEncoderSetBindGroup)(WGPUComputePassEncoder computePassEncoder, uint32_t groupIndex, WGPUBindGroup group, size_t dynamicOffsetCount, uint32_t const * dynamicOffsets);
     /** wgpuComputePassEncoderSetImmediates. */
     void (*computePassEncoderSetImmediates)(WGPUComputePassEncoder computePassEncoder, uint32_t offset, void const * data, size_t size);
-    /** wgpuComputePassEncoderSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuComputePassEncoderSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*computePassEncoderSetLabel)(WGPUComputePassEncoder computePassEncoder, WGPUStringView label);
     /** wgpuComputePassEncoderSetPipeline. */
     void (*computePassEncoderSetPipeline)(WGPUComputePassEncoder computePassEncoder, WGPUComputePipeline pipeline);
@@ -246,9 +246,9 @@ typedef struct WGPUCodebrixProcTable {
     WGPUBindGroupLayout (*computePipelineGetBindGroupLayout)(WGPUComputePipeline computePipeline, uint32_t groupIndex);
     /** wgpuComputePipelineRelease. */
     void (*computePipelineRelease)(WGPUComputePipeline computePipeline);
-    /** wgpuComputePipelineSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuComputePipelineSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*computePipelineSetLabel)(WGPUComputePipeline computePipeline, WGPUStringView label);
-    /** wgpuCreateInstance. */
+    /** wgpuCreateInstance. NOTE: returns NULL and logs when timed waits (timedWaitAnyMaxCount) or an instance feature the engine lacks is required. */
     WGPUInstance (*createInstance)(WGPUInstanceDescriptor const * descriptor);
     /** wgpuDeviceAddRef. */
     void (*deviceAddRef)(WGPUDevice device);
@@ -262,17 +262,17 @@ typedef struct WGPUCodebrixProcTable {
     WGPUCommandEncoder (*deviceCreateCommandEncoder)(WGPUDevice device, WGPUCommandEncoderDescriptor const * descriptor);
     /** wgpuDeviceCreateComputePipeline. */
     WGPUComputePipeline (*deviceCreateComputePipeline)(WGPUDevice device, WGPUComputePipelineDescriptor const * descriptor);
-    /** wgpuDeviceCreateComputePipelineAsync. ABORTS: not implemented by the engine (create pipelines synchronously). */
+    /** wgpuDeviceCreateComputePipelineAsync. NOTE: creates the pipeline and calls back before it returns, whatever the callback mode; a failure goes to the callback only. Returns the null future. */
     WGPUFuture (*deviceCreateComputePipelineAsync)(WGPUDevice device, WGPUComputePipelineDescriptor const * descriptor, WGPUCreateComputePipelineAsyncCallbackInfo callbackInfo);
     /** wgpuDeviceCreatePipelineLayout. */
     WGPUPipelineLayout (*deviceCreatePipelineLayout)(WGPUDevice device, WGPUPipelineLayoutDescriptor const * descriptor);
     /** wgpuDeviceCreateQuerySet. */
     WGPUQuerySet (*deviceCreateQuerySet)(WGPUDevice device, WGPUQuerySetDescriptor const * descriptor);
-    /** wgpuDeviceCreateRenderBundleEncoder. ABORTS on impossible colour/depth formats or sample counts. */
+    /** wgpuDeviceCreateRenderBundleEncoder. NOTE: impossible colour/depth formats or sample counts go to the device's error scopes / uncaptured-error callback; no pass accepts the bundle of the encoder returned then. */
     WGPURenderBundleEncoder (*deviceCreateRenderBundleEncoder)(WGPUDevice device, WGPURenderBundleEncoderDescriptor const * descriptor);
     /** wgpuDeviceCreateRenderPipeline. */
     WGPURenderPipeline (*deviceCreateRenderPipeline)(WGPUDevice device, WGPURenderPipelineDescriptor const * descriptor);
-    /** wgpuDeviceCreateRenderPipelineAsync. ABORTS: not implemented by the engine (create pipelines synchronously). */
+    /** wgpuDeviceCreateRenderPipelineAsync. NOTE: creates the pipeline and calls back before it returns, whatever the callback mode; a failure goes to the callback only. Returns the null future. */
     WGPUFuture (*deviceCreateRenderPipelineAsync)(WGPUDevice device, WGPURenderPipelineDescriptor const * descriptor, WGPUCreateRenderPipelineAsyncCallbackInfo callbackInfo);
     /** wgpuDeviceCreateSampler. */
     WGPUSampler (*deviceCreateSampler)(WGPUDevice device, WGPUSamplerDescriptor const * descriptor);
@@ -284,15 +284,15 @@ typedef struct WGPUCodebrixProcTable {
     WGPUShaderModule (*deviceCreateShaderModuleTrusted)(WGPUDevice device, WGPUShaderModuleDescriptor const * descriptor, WGPUShaderRuntimeChecks runtimeChecks);
     /** wgpuDeviceCreateTexture. */
     WGPUTexture (*deviceCreateTexture)(WGPUDevice device, WGPUTextureDescriptor const * descriptor);
-    /** wgpuDeviceDestroy. */
+    /** wgpuDeviceDestroy. NOTE: the device-lost callback runs (reason Destroyed) at the first wgpuDevicePoll / wgpuInstanceProcessEvents that finds the queue empty, or when the device is released. */
     void (*deviceDestroy)(WGPUDevice device);
-    /** wgpuDeviceGetAdapterInfo. ABORTS: not implemented by the engine (use wgpuAdapterGetInfo). */
+    /** wgpuDeviceGetAdapterInfo. */
     WGPUStatus (*deviceGetAdapterInfo)(WGPUDevice device, WGPUAdapterInfo * adapterInfo);
     /** wgpuDeviceGetFeatures. */
     void (*deviceGetFeatures)(WGPUDevice device, WGPUSupportedFeatures * features);
     /** wgpuDeviceGetLimits. */
     WGPUStatus (*deviceGetLimits)(WGPUDevice device, WGPULimits * limits);
-    /** wgpuDeviceGetLostFuture. ABORTS: not implemented by the engine. */
+    /** wgpuDeviceGetLostFuture. UNSUPPORTED: always returns the null future (id 0): this engine has no futures. */
     WGPUFuture (*deviceGetLostFuture)(WGPUDevice device);
     /** wgpuDeviceGetNativeMetalDevice. */
     void * (*deviceGetNativeMetalDevice)(WGPUDevice device);
@@ -306,59 +306,59 @@ typedef struct WGPUCodebrixProcTable {
     WGPUFuture (*devicePopErrorScope)(WGPUDevice device, WGPUPopErrorScopeCallbackInfo callbackInfo);
     /** wgpuDevicePushErrorScope. */
     void (*devicePushErrorScope)(WGPUDevice device, WGPUErrorFilter filter);
-    /** wgpuDeviceRelease. */
+    /** wgpuDeviceRelease. NOTE: the last reference destroys the device: the device-lost callback runs then, with a null device, unless it has run before. */
     void (*deviceRelease)(WGPUDevice device);
-    /** wgpuDeviceSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuDeviceSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*deviceSetLabel)(WGPUDevice device, WGPUStringView label);
-    /** wgpuDeviceStartGraphicsDebuggerCapture. */
+    /** wgpuDeviceStartGraphicsDebuggerCapture. NOTE: always returns 1, with or without a graphics debugger: the engine does not say whether a capture started. */
     WGPUBool (*deviceStartGraphicsDebuggerCapture)(WGPUDevice device);
     /** wgpuDeviceStopGraphicsDebuggerCapture. */
     void (*deviceStopGraphicsDebuggerCapture)(WGPUDevice device);
-    /** wgpuExternalTextureAddRef. ABORTS: not implemented by the engine. */
+    /** wgpuExternalTextureAddRef. UNSUPPORTED: does nothing: this engine has no external textures. */
     void (*externalTextureAddRef)(WGPUExternalTexture externalTexture);
-    /** wgpuExternalTextureRelease. ABORTS: not implemented by the engine. */
+    /** wgpuExternalTextureRelease. UNSUPPORTED: does nothing: this engine has no external textures. */
     void (*externalTextureRelease)(WGPUExternalTexture externalTexture);
-    /** wgpuExternalTextureSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuExternalTextureSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*externalTextureSetLabel)(WGPUExternalTexture externalTexture, WGPUStringView label);
     /** wgpuGenerateReport. */
     void (*generateReport)(WGPUInstance instance, WGPUGlobalReport * report);
-    /** wgpuGetInstanceFeatures. ABORTS: not implemented by the engine. */
+    /** wgpuGetInstanceFeatures. */
     void (*getInstanceFeatures)(WGPUSupportedInstanceFeatures * features);
     /** wgpuGetInstanceLimits. */
     WGPUStatus (*getInstanceLimits)(WGPUInstanceLimits * limits);
-    /** wgpuGetProcAddress. ABORTS: not implemented by the engine (use this table instead). */
+    /** wgpuGetProcAddress. NOTE: finds every function this library exports, for all backends (wgpuCodebrixGetProcStatus says which ones work); NULL for any other name. */
     WGPUProc (*getProcAddress)(WGPUStringView procName);
     /** wgpuGetVersion. */
     uint32_t (*getVersion)(void);
-    /** wgpuHasInstanceFeature. ABORTS: not implemented by the engine. */
+    /** wgpuHasInstanceFeature. */
     WGPUBool (*hasInstanceFeature)(WGPUInstanceFeatureName feature);
     /** wgpuInstanceAddRef. */
     void (*instanceAddRef)(WGPUInstance instance);
-    /** wgpuInstanceCreateSurface. ABORTS on window/display handles that do not belong together. */
+    /** wgpuInstanceCreateSurface. NOTE: returns NULL and logs when the window/display handles are missing, do not belong together or are refused by the driver. */
     WGPUSurface (*instanceCreateSurface)(WGPUInstance instance, WGPUSurfaceDescriptor const * descriptor);
     /** wgpuInstanceEnumerateAdapters. */
     size_t (*instanceEnumerateAdapters)(WGPUInstance instance, WGPUInstanceEnumerateAdapterOptions const * options, WGPUAdapter * adapters);
-    /** wgpuInstanceGetWGSLLanguageFeatures. ABORTS: not implemented by the engine. */
+    /** wgpuInstanceGetWGSLLanguageFeatures. */
     void (*instanceGetWGSLLanguageFeatures)(WGPUInstance instance, WGPUSupportedWGSLLanguageFeatures * features);
-    /** wgpuInstanceHasWGSLLanguageFeature. ABORTS: not implemented by the engine. */
+    /** wgpuInstanceHasWGSLLanguageFeature. */
     WGPUBool (*instanceHasWGSLLanguageFeature)(WGPUInstance instance, WGPUWGSLLanguageFeatureName feature);
     /** wgpuInstanceProcessEvents. NOTE: a polling failure is only logged (no device's error path is reachable from the instance); use wgpuCodebrixDevicePoll for a structured result. */
     void (*instanceProcessEvents)(WGPUInstance instance);
-    /** wgpuInstanceRelease. */
+    /** wgpuInstanceRelease. NOTE: the last reference cancels the device-lost callbacks of devices that still live (WGPUDeviceLostReason_CallbackCancelled): release the devices first. */
     void (*instanceRelease)(WGPUInstance instance);
     /** wgpuInstanceRequestAdapter. */
     WGPUFuture (*instanceRequestAdapter)(WGPUInstance instance, WGPURequestAdapterOptions const * options, WGPURequestAdapterCallbackInfo callbackInfo);
-    /** wgpuInstanceWaitAny. ABORTS: not implemented by the engine (pump wgpuInstanceProcessEvents / wgpuDevicePoll). */
+    /** wgpuInstanceWaitAny. UNSUPPORTED: always returns WGPUWaitStatus_Error: this engine has no futures (pump wgpuInstanceProcessEvents / wgpuDevicePoll). */
     WGPUWaitStatus (*instanceWaitAny)(WGPUInstance instance, size_t futureCount, WGPUFutureWaitInfo * futures, uint64_t timeoutNS);
     /** wgpuPipelineLayoutAddRef. */
     void (*pipelineLayoutAddRef)(WGPUPipelineLayout pipelineLayout);
     /** wgpuPipelineLayoutRelease. */
     void (*pipelineLayoutRelease)(WGPUPipelineLayout pipelineLayout);
-    /** wgpuPipelineLayoutSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuPipelineLayoutSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*pipelineLayoutSetLabel)(WGPUPipelineLayout pipelineLayout, WGPUStringView label);
     /** wgpuQuerySetAddRef. */
     void (*querySetAddRef)(WGPUQuerySet querySet);
-    /** wgpuQuerySetDestroy. ABORTS together with the later wgpuQuerySetRelease (dropped twice): never call it, release the set. */
+    /** wgpuQuerySetDestroy. NOTE: does nothing early: the memory is freed when the last reference is released, and a use after the destroy is not an error. */
     void (*querySetDestroy)(WGPUQuerySet querySet);
     /** wgpuQuerySetGetCount. */
     uint32_t (*querySetGetCount)(WGPUQuerySet querySet);
@@ -366,7 +366,7 @@ typedef struct WGPUCodebrixProcTable {
     WGPUQueryType (*querySetGetType)(WGPUQuerySet querySet);
     /** wgpuQuerySetRelease. */
     void (*querySetRelease)(WGPUQuerySet querySet);
-    /** wgpuQuerySetSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuQuerySetSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*querySetSetLabel)(WGPUQuerySet querySet, WGPUStringView label);
     /** wgpuQueueAddRef. */
     void (*queueAddRef)(WGPUQueue queue);
@@ -378,11 +378,11 @@ typedef struct WGPUCodebrixProcTable {
     WGPUFuture (*queueOnSubmittedWorkDone)(WGPUQueue queue, WGPUQueueWorkDoneCallbackInfo callbackInfo);
     /** wgpuQueueRelease. */
     void (*queueRelease)(WGPUQueue queue);
-    /** wgpuQueueSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuQueueSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*queueSetLabel)(WGPUQueue queue, WGPUStringView label);
-    /** wgpuQueueSubmit. ABORTS on an invalid command buffer (finish inside an error scope; do not submit on error), on work using a mapped buffer or a destroyed buffer/texture. */
+    /** wgpuQueueSubmit. NOTE: an invalid or already submitted command buffer, or work using a mapped buffer or a destroyed buffer/texture, goes to the device's error scopes / uncaptured-error callback; nothing of the call runs then. */
     void (*queueSubmit)(WGPUQueue queue, size_t commandCount, WGPUCommandBuffer const * commands);
-    /** wgpuQueueSubmitForIndex. ABORTS on an invalid command buffer (finish inside an error scope; do not submit on error), on work using a mapped buffer or a destroyed buffer/texture. */
+    /** wgpuQueueSubmitForIndex. NOTE: fails like wgpuQueueSubmit; the index returned then is one that waiting for fails until a later submission succeeds. */
     WGPUSubmissionIndex (*queueSubmitForIndex)(WGPUQueue queue, size_t commandCount, WGPUCommandBuffer const * commands);
     /** wgpuQueueWriteBuffer. */
     void (*queueWriteBuffer)(WGPUQueue queue, WGPUBuffer buffer, uint64_t bufferOffset, void const * data, size_t size);
@@ -400,7 +400,7 @@ typedef struct WGPUCodebrixProcTable {
     void (*renderBundleEncoderDrawIndexedIndirect)(WGPURenderBundleEncoder renderBundleEncoder, WGPUBuffer indirectBuffer, uint64_t indirectOffset);
     /** wgpuRenderBundleEncoderDrawIndirect. */
     void (*renderBundleEncoderDrawIndirect)(WGPURenderBundleEncoder renderBundleEncoder, WGPUBuffer indirectBuffer, uint64_t indirectOffset);
-    /** wgpuRenderBundleEncoderFinish. ABORTS when the bundle's commands fail validation. */
+    /** wgpuRenderBundleEncoderFinish. NOTE: invalid commands go to the device's error scopes / uncaptured-error callback, and the bundle returned is invalid; so it is, with an error that is only logged, after the last release of the device. */
     WGPURenderBundle (*renderBundleEncoderFinish)(WGPURenderBundleEncoder renderBundleEncoder, WGPURenderBundleDescriptor const * descriptor);
     /** wgpuRenderBundleEncoderInsertDebugMarker. */
     void (*renderBundleEncoderInsertDebugMarker)(WGPURenderBundleEncoder renderBundleEncoder, WGPUStringView markerLabel);
@@ -416,7 +416,7 @@ typedef struct WGPUCodebrixProcTable {
     void (*renderBundleEncoderSetImmediates)(WGPURenderBundleEncoder renderBundleEncoder, uint32_t offset, void const * data, size_t size);
     /** wgpuRenderBundleEncoderSetIndexBuffer. */
     void (*renderBundleEncoderSetIndexBuffer)(WGPURenderBundleEncoder renderBundleEncoder, WGPUBuffer buffer, WGPUIndexFormat format, uint64_t offset, uint64_t size);
-    /** wgpuRenderBundleEncoderSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuRenderBundleEncoderSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*renderBundleEncoderSetLabel)(WGPURenderBundleEncoder renderBundleEncoder, WGPUStringView label);
     /** wgpuRenderBundleEncoderSetPipeline. */
     void (*renderBundleEncoderSetPipeline)(WGPURenderBundleEncoder renderBundleEncoder, WGPURenderPipeline pipeline);
@@ -424,7 +424,7 @@ typedef struct WGPUCodebrixProcTable {
     void (*renderBundleEncoderSetVertexBuffer)(WGPURenderBundleEncoder renderBundleEncoder, uint32_t slot, WGPUBuffer buffer, uint64_t offset, uint64_t size);
     /** wgpuRenderBundleRelease. */
     void (*renderBundleRelease)(WGPURenderBundle renderBundle);
-    /** wgpuRenderBundleSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuRenderBundleSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*renderBundleSetLabel)(WGPURenderBundle renderBundle, WGPUStringView label);
     /** wgpuRenderPassEncoderAddRef. */
     void (*renderPassEncoderAddRef)(WGPURenderPassEncoder renderPassEncoder);
@@ -472,7 +472,7 @@ typedef struct WGPUCodebrixProcTable {
     void (*renderPassEncoderSetImmediates)(WGPURenderPassEncoder renderPassEncoder, uint32_t offset, void const * data, size_t size);
     /** wgpuRenderPassEncoderSetIndexBuffer. */
     void (*renderPassEncoderSetIndexBuffer)(WGPURenderPassEncoder renderPassEncoder, WGPUBuffer buffer, WGPUIndexFormat format, uint64_t offset, uint64_t size);
-    /** wgpuRenderPassEncoderSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuRenderPassEncoderSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*renderPassEncoderSetLabel)(WGPURenderPassEncoder renderPassEncoder, WGPUStringView label);
     /** wgpuRenderPassEncoderSetPipeline. */
     void (*renderPassEncoderSetPipeline)(WGPURenderPassEncoder renderPassEncoder, WGPURenderPipeline pipeline);
@@ -492,13 +492,13 @@ typedef struct WGPUCodebrixProcTable {
     WGPUBindGroupLayout (*renderPipelineGetBindGroupLayout)(WGPURenderPipeline renderPipeline, uint32_t groupIndex);
     /** wgpuRenderPipelineRelease. */
     void (*renderPipelineRelease)(WGPURenderPipeline renderPipeline);
-    /** wgpuRenderPipelineSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuRenderPipelineSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*renderPipelineSetLabel)(WGPURenderPipeline renderPipeline, WGPUStringView label);
     /** wgpuSamplerAddRef. */
     void (*samplerAddRef)(WGPUSampler sampler);
     /** wgpuSamplerRelease. */
     void (*samplerRelease)(WGPUSampler sampler);
-    /** wgpuSamplerSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuSamplerSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*samplerSetLabel)(WGPUSampler sampler, WGPUStringView label);
     /** wgpuSetLogCallback. */
     void (*setLogCallback)(WGPULogCallback callback, void * userdata);
@@ -506,33 +506,33 @@ typedef struct WGPUCodebrixProcTable {
     void (*setLogLevel)(WGPULogLevel level);
     /** wgpuShaderModuleAddRef. */
     void (*shaderModuleAddRef)(WGPUShaderModule shaderModule);
-    /** wgpuShaderModuleGetCompilationInfo. ABORTS: not implemented by the engine (use an error scope around shader creation). */
+    /** wgpuShaderModuleGetCompilationInfo. NOTE: calls back before it returns, whatever the callback mode; reports errors only (the engine has no warnings). Returns the null future. */
     WGPUFuture (*shaderModuleGetCompilationInfo)(WGPUShaderModule shaderModule, WGPUCompilationInfoCallbackInfo callbackInfo);
     /** wgpuShaderModuleRelease. */
     void (*shaderModuleRelease)(WGPUShaderModule shaderModule);
-    /** wgpuShaderModuleSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuShaderModuleSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*shaderModuleSetLabel)(WGPUShaderModule shaderModule, WGPUStringView label);
     /** wgpuSupportedFeaturesFreeMembers. */
     void (*supportedFeaturesFreeMembers)(WGPUSupportedFeatures supportedFeatures);
-    /** wgpuSupportedInstanceFeaturesFreeMembers. ABORTS: not implemented by the engine. */
+    /** wgpuSupportedInstanceFeaturesFreeMembers. */
     void (*supportedInstanceFeaturesFreeMembers)(WGPUSupportedInstanceFeatures supportedInstanceFeatures);
-    /** wgpuSupportedWGSLLanguageFeaturesFreeMembers. ABORTS: not implemented by the engine. */
+    /** wgpuSupportedWGSLLanguageFeaturesFreeMembers. */
     void (*supportedWGSLLanguageFeaturesFreeMembers)(WGPUSupportedWGSLLanguageFeatures supportedWGSLLanguageFeatures);
     /** wgpuSurfaceAddRef. */
     void (*surfaceAddRef)(WGPUSurface surface);
     /** wgpuSurfaceCapabilitiesFreeMembers. */
     void (*surfaceCapabilitiesFreeMembers)(WGPUSurfaceCapabilities surfaceCapabilities);
-    /** wgpuSurfaceConfigure. ABORTS on a configuration the surface's capabilities do not allow. */
+    /** wgpuSurfaceConfigure. NOTE: a configuration the surface's capabilities do not allow goes to the device's error scopes / uncaptured-error callback, and the surface is unconfigured. Destroys the current texture. */
     void (*surfaceConfigure)(WGPUSurface surface, WGPUSurfaceConfiguration const * config);
     /** wgpuSurfaceGetCapabilities. */
     WGPUStatus (*surfaceGetCapabilities)(WGPUSurface surface, WGPUAdapter adapter, WGPUSurfaceCapabilities * capabilities);
-    /** wgpuSurfaceGetCurrentTexture. ABORTS on an unconfigured surface. */
+    /** wgpuSurfaceGetCurrentTexture. NOTE: WGPUSurfaceGetCurrentTextureStatus_Error, a NULL texture and a log message for an unconfigured surface, a texture that is neither presented nor released, or a lost device. */
     void (*surfaceGetCurrentTexture)(WGPUSurface surface, WGPUSurfaceTexture * surfaceTexture);
     /** wgpuSurfacePresent. */
     WGPUStatus (*surfacePresent)(WGPUSurface surface);
     /** wgpuSurfaceRelease. */
     void (*surfaceRelease)(WGPUSurface surface);
-    /** wgpuSurfaceSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuSurfaceSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*surfaceSetLabel)(WGPUSurface surface, WGPUStringView label);
     /** wgpuSurfaceUnconfigure. */
     void (*surfaceUnconfigure)(WGPUSurface surface);
@@ -556,7 +556,7 @@ typedef struct WGPUCodebrixProcTable {
     void * (*textureGetNativeMetalTexture)(WGPUTexture texture);
     /** wgpuTextureGetSampleCount. */
     uint32_t (*textureGetSampleCount)(WGPUTexture texture);
-    /** wgpuTextureGetTextureBindingViewDimension. ABORTS: not implemented by the engine. */
+    /** wgpuTextureGetTextureBindingViewDimension. NOTE: always WGPUTextureViewDimension_Undefined, WebGPU's answer on a core device (the value exists in compatibility mode only). */
     WGPUTextureViewDimension (*textureGetTextureBindingViewDimension)(WGPUTexture texture);
     /** wgpuTextureGetUsage. */
     WGPUTextureUsage (*textureGetUsage)(WGPUTexture texture);
@@ -564,13 +564,13 @@ typedef struct WGPUCodebrixProcTable {
     uint32_t (*textureGetWidth)(WGPUTexture texture);
     /** wgpuTextureRelease. */
     void (*textureRelease)(WGPUTexture texture);
-    /** wgpuTextureSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuTextureSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*textureSetLabel)(WGPUTexture texture, WGPUStringView label);
     /** wgpuTextureViewAddRef. */
     void (*textureViewAddRef)(WGPUTextureView textureView);
     /** wgpuTextureViewRelease. */
     void (*textureViewRelease)(WGPUTextureView textureView);
-    /** wgpuTextureViewSetLabel. ABORTS: not implemented by the engine (set labels through the descriptors). */
+    /** wgpuTextureViewSetLabel. UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors). */
     void (*textureViewSetLabel)(WGPUTextureView textureView, WGPUStringView label);
 } WGPUCodebrixProcTable;
 
@@ -696,26 +696,26 @@ WGPU_CODEBRIX_STATIC_ASSERT(offsetof(WGPUCodebrixFrameHandoff, commandEncoder) =
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
@@ -735,8 +735,6 @@ WGPU_CODEBRIX_STATIC_ASSERT(offsetof(WGPUCodebrixFrameHandoff, commandEncoder) =
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Unsupported, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
@@ -747,9 +745,9 @@ WGPU_CODEBRIX_STATIC_ASSERT(offsetof(WGPUCodebrixFrameHandoff, commandEncoder) =
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
@@ -763,9 +761,9 @@ WGPU_CODEBRIX_STATIC_ASSERT(offsetof(WGPUCodebrixFrameHandoff, commandEncoder) =
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
@@ -777,102 +775,86 @@ WGPU_CODEBRIX_STATIC_ASSERT(offsetof(WGPUCodebrixFrameHandoff, commandEncoder) =
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
+    WGPUCodebrixProcStatus_Unsupported, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
@@ -886,9 +868,11 @@ WGPU_CODEBRIX_STATIC_ASSERT(offsetof(WGPUCodebrixFrameHandoff, commandEncoder) =
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
@@ -896,7 +880,6 @@ WGPU_CODEBRIX_STATIC_ASSERT(offsetof(WGPUCodebrixFrameHandoff, commandEncoder) =
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
@@ -906,46 +889,63 @@ WGPU_CODEBRIX_STATIC_ASSERT(offsetof(WGPUCodebrixFrameHandoff, commandEncoder) =
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsOnError, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
     WGPUCodebrixProcStatus_Implemented, \
     WGPUCodebrixProcStatus_Implemented, \
-    WGPUCodebrixProcStatus_AbortsUnimplemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Implemented, \
+    WGPUCodebrixProcStatus_Unsupported, \
 }
 #define WGPU_CODEBRIX_PROC_BACKEND_TABLE { \
     WGPUBackendType_Undefined, \

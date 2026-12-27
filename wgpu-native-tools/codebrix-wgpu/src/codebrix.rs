@@ -21,11 +21,10 @@
 //   * wgpuCodebrixCommandEncoderTransitionTexture validates the texture's usage against `state`
 //     itself (WGPUStatus_Error, nothing recorded); wgpu-core resolves the rest when the encoder
 //     is finished, reporting through the device's error sink as every encoder call does.
-//   * Fault listeners: wgpu-native calls a device's device-lost callback only for an error whose
-//     chain holds a bare DeviceError::Lost; use of a destroyed device arrives as an uncaptured
-//     VALIDATION error instead. The listeners therefore see every uncaptured error, the (rare)
-//     device-lost callbacks wgpu-native makes, and one device-lost call when
-//     wgpuCodebrixDevicePoll first observes the device lost.
+//   * Fault listeners see every uncaptured error, also those of a lost device (the application's own
+//     callback does not run any more then: patches/0027; without a listener such an error is logged), and
+//     the loss of the device once: with the device-lost callback, or, when they were added after it, when
+//     wgpuCodebrixDevicePoll observes the device lost.
 //   * wgpuCodebrixDevicePoll never ends the process, but wgpu-core's own `assert!` inside
 //     Device::maintain (queue empty yet fence behind the waited index - "should never be hit")
 //     would still abort; nothing in this file can intercept it.
@@ -265,9 +264,30 @@ unsafe fn slice_of<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
 unsafe fn features_of(ptr: *const native::WGPUFeatureName, len: usize) -> Option<wgt::Features> {
     let mut features = wgt::Features::empty();
     for f in unsafe { slice_of(ptr, len) } {
+        // Not a wgpu feature but the kind of device (patches/0017): the adopt functions check it with
+        // lacks_core_features.
+        if *f == native::WGPUFeatureName_CoreFeaturesAndLimits {
+            continue;
+        }
         features |= wgpu_native::conv::map_feature(*f)?;
     }
     Some(features)
+}
+
+/// True when a feature list asks for WGPUFeatureName_CoreFeaturesAndLimits and the adapter is not a core
+/// WebGPU one.
+#[cfg(any(codebrix_vulkan, codebrix_metal))]
+unsafe fn lacks_core_features(ptr: *const native::WGPUFeatureName, len: usize, caps: &wgt::DownlevelCapabilities) -> bool {
+    unsafe { slice_of(ptr, len) }.contains(&native::WGPUFeatureName_CoreFeaturesAndLimits) && !caps.is_webgpu_compliant()
+}
+
+/// True when a feature list asks for WGPUFeatureName_Subgroups and the adapter's subgroup operations are not all
+/// of that feature (patches/0039, standard_subgroups).
+#[cfg(codebrix_vulkan)]
+unsafe fn lacks_standard_subgroups(d: &WGPUCodebrixVulkanAdoptDescriptor, exposed: &hal::ExposedAdapter<hal::api::Vulkan>) -> bool {
+    unsafe { slice_of(d.requiredFeatures, d.requiredFeatureCount) }.contains(&native::WGPUFeatureName_Subgroups)
+        && exposed.features.contains(wgt::Features::SHADER_F16)
+        && !exposed.adapter.supports_subgroup_extended_types()
 }
 
 fn texture_uses_of(state: WGPUCodebrixTextureState) -> Option<wgt::TextureUses> {
@@ -491,6 +511,9 @@ pub unsafe extern "C" fn wgpuCodebrixTextureGetVulkanInfo(
         let Some(dev) = (unsafe { t.context.device_as_hal::<hal::api::Vulkan>(device_id) }) else { return STATUS_ERROR };
         let Some(raw) = (unsafe { t.context.texture_as_hal::<hal::api::Vulkan>(t.id) }) else { return STATUS_ERROR };
         let vk_format = crate::vk_format::map_texture_format(&dev, format);
+        // The application has the image from here on: a loss of the device must not free it under the
+        // application's own GPU work (patches/0043). Direct3D and Metal count references on theirs.
+        unsafe { bridge::hand_out_image(texture, dev.keep_image(&raw)) };
         unsafe {
             *info = WGPUCodebrixVulkanTextureInfo {
                 image: raw.raw_handle().as_raw() as usize as *mut c_void,
@@ -700,6 +723,12 @@ unsafe fn adopt_vulkan_exposed(
     exposed: hal::ExposedAdapter<hal::api::Vulkan>,
     raw_device: ash::Device,
 ) -> Result<(native::WGPUAdapter, native::WGPUDevice), String> {
+    if unsafe { lacks_core_features(d.requiredFeatures, d.requiredFeatureCount, &exposed.capabilities.downlevel) } {
+        return Err("the adapter lacks WGPUFeatureName_CoreFeaturesAndLimits".into());
+    }
+    if unsafe { lacks_standard_subgroups(d, &exposed) } {
+        return Err("the adapter lacks WGPUFeatureName_Subgroups".into());
+    }
     if !exposed.features.contains(required) {
         return Err(format!("the adapter lacks required features {:?}", required - exposed.features));
     }
@@ -744,7 +773,7 @@ unsafe fn adopt_vulkan_exposed(
             if !adopted.contains(&raw) {
                 adopted.push(raw);
             }
-            Ok((bridge::new_adapter(ctx, adapter_id), bridge::new_device(ctx, device_id, queue_id)))
+            Ok((bridge::new_adapter(ctx, adapter_id), bridge::new_device(ctx, adapter_id, device_id, queue_id)))
         }
         Err(e) => {
             ctx.adapter_drop(adapter_id);
@@ -1026,6 +1055,11 @@ unsafe fn adopt_metal(
         }
     }
     let adapter_id = adapter_id.ok_or_else(|| format!("no Metal adapter named '{name}' in this instance"))?;
+    let downlevel = ctx.adapter_downlevel_capabilities(adapter_id);
+    if unsafe { lacks_core_features(d.requiredFeatures, d.requiredFeatureCount, &downlevel) } {
+        ctx.adapter_drop(adapter_id);
+        return Err("the adapter lacks WGPUFeatureName_CoreFeaturesAndLimits".into());
+    }
     let adapter_features = ctx.adapter_features(adapter_id);
     if !adapter_features.contains(required) {
         ctx.adapter_drop(adapter_id);
@@ -1047,7 +1081,7 @@ unsafe fn adopt_metal(
         ..Default::default()
     };
     match unsafe { ctx.create_device_from_hal(adapter_id, open.into(), &device_desc, None, None) } {
-        Ok((device_id, queue_id)) => Ok((bridge::new_adapter(&ctx, adapter_id), bridge::new_device(&ctx, device_id, queue_id))),
+        Ok((device_id, queue_id)) => Ok((bridge::new_adapter(&ctx, adapter_id), bridge::new_device(&ctx, adapter_id, device_id, queue_id))),
         Err(e) => {
             ctx.adapter_drop(adapter_id);
             Err(format!("wgpu-core refused the device: {e}"))
@@ -1101,6 +1135,15 @@ pub extern "C" fn wgpuCodebrixGetProcStatus(ordinal: u32) -> WGPUCodebrixProcSta
         _ => false,
     };
     if available { status } else { WGPUCodebrixProcStatus_NotAvailableOnBackend }
+}
+
+/// webgpu.h's own lookup by name (wgpu-native does not implement it; patches/0020 removes its stub).
+/// NULL for a name this library does not export.
+#[no_mangle]
+pub unsafe extern "C" fn wgpuGetProcAddress(procName: native::WGPUStringView) -> native::WGPUProc {
+    let address = crate::proc_status::proc_address(unsafe { view_str(procName) }?)?;
+    // SAFETY: the address of an extern "C" function; the caller casts it back to that function's type.
+    Some(unsafe { std::mem::transmute::<*const (), unsafe extern "C" fn()>(address) })
 }
 
 // --- capability queries ---------------------------------------------------------------------------------
@@ -1183,6 +1226,9 @@ pub unsafe extern "C" fn wgpuCodebrixDevicePoll(
     let outcome = unsafe { device_poll(device, wait != 0, timeoutNs, submissionIndex.as_ref().copied()) };
     if !result.is_null() {
         unsafe { *result = outcome };
+    }
+    if let Some((ctx, _, _)) = unsafe { bridge::device_parts(device) } {
+        bridge::report_losses(&ctx);
     }
     if outcome == WGPUCodebrixPollResult_DeviceLost {
         unsafe { fault_listeners_poll_lost(device) };
@@ -1291,6 +1337,12 @@ unsafe fn vulkan_adopt_requirements(
     let exposed = hal_instance
         .expose_adapter(phd)
         .ok_or("wgpu-hal cannot use this physical device (wgpu's minimum Vulkan requirements are not met)")?;
+    if unsafe { lacks_core_features(d.requiredFeatures, d.requiredFeatureCount, &exposed.capabilities.downlevel) } {
+        return Err("the adapter lacks WGPUFeatureName_CoreFeaturesAndLimits".into());
+    }
+    if unsafe { lacks_standard_subgroups(d, &exposed) } {
+        return Err("the adapter lacks WGPUFeatureName_Subgroups".into());
+    }
     if !exposed.features.contains(required) {
         return Err(format!("the adapter lacks required features {:?}", required - exposed.features));
     }
@@ -1329,9 +1381,15 @@ pub unsafe extern "C" fn wgpuCodebrixVulkanAdoptRequirementsFreeMembers(
 //
 // One FaultHub per hooked error sink (bridge::device_fault_hook swaps the sink's two callbacks for the
 // trampolines below, once). A trampoline calls the host's original callback, then every listener -
-// except for wgpu's DEFAULT handlers, which end the process: listeners run before those. Hubs are
+// except for wgpu's DEFAULT handlers, which only log (patches/0016): listeners run before those. Hubs are
 // leaked Boxes registered in HUBS with a weak reference to their sink and freed on a later add/remove
 // once the sink is gone (then no trampoline can run on them any more).
+//
+// A listener is removed by its id alone, never through the device handle, which may be a released one: HUBS
+// knows the hub of every id. Hubs are freed with HUBS locked only, and a removal holds that lock while it
+// uses one, so a last release on another thread cannot take the hub away; that release's callbacks run with
+// the hub's own `listeners` lock held, for which the removal waits. Lock order: HUBS, then `listeners`. No
+// callback runs with HUBS locked.
 
 struct Listener {
     id: u64,
@@ -1344,10 +1402,22 @@ unsafe impl Send for Listener {}
 struct FaultHub {
     host: bridge::HostFaultHandlers,
     listeners: Mutex<Vec<Listener>>,
+    /// The listeners have heard of the loss.
     lost_reported: AtomicBool,
+    /// The host's device-lost callback has run (it runs once, for a loss or for a cancellation).
+    host_lost_called: AtomicBool,
+    /// The device is lost and the host knows: its uncaptured-error callback must not run any more (webgpu.h).
+    host_silenced: AtomicBool,
 }
 
-static HUBS: Mutex<Vec<(bridge::SinkRef, usize)>> = Mutex::new(Vec::new());
+struct Hubs {
+    /// Every hub (the address of its Box) with its sink.
+    all: Vec<(bridge::SinkRef, usize)>,
+    /// Every listener that is not removed: its id, its hub, and its device's address, which is only compared.
+    listeners: Vec<(u64, usize, usize)>,
+}
+
+static HUBS: Mutex<Hubs> = Mutex::new(Hubs { all: Vec::new(), listeners: Vec::new() });
 static NEXT_LISTENER_ID: AtomicU64 = AtomicU64::new(1);
 
 thread_local! {
@@ -1380,13 +1450,17 @@ impl FaultHub {
         self.listeners.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    unsafe fn fan_out_uncaptured(&self, device: *const native::WGPUDevice, typ: native::WGPUErrorType, message: native::WGPUStringView) {
+    /// Returns whether a listener heard the error.
+    unsafe fn fan_out_uncaptured(&self, device: *const native::WGPUDevice, typ: native::WGPUErrorType, message: native::WGPUStringView) -> bool {
+        let mut heard = false;
         for l in self.listeners().iter() {
             let info = &l.callbacks.uncapturedErrorCallbackInfo;
             if let Some(cb) = info.callback {
                 unsafe { cb(device, typ, message, info.userdata1, info.userdata2) };
+                heard = true;
             }
         }
+        heard
     }
 
     unsafe fn fan_out_lost(&self, device: *const native::WGPUDevice, reason: native::WGPUDeviceLostReason, message: native::WGPUStringView) {
@@ -1415,10 +1489,15 @@ unsafe extern "C" fn fault_uncaptured_trampoline(
             unsafe { cb(device, typ, message, u1, u2) };
         }
     } else {
-        if let Some(cb) = hub.host.uncaptured {
+        let silenced = hub.host_silenced.load(Ordering::SeqCst);
+        if let (Some(cb), false) = (hub.host.uncaptured, silenced) {
             unsafe { cb(device, typ, message, u1, u2) };
         }
-        unsafe { hub.fan_out_uncaptured(device, typ, message) };
+        // Nobody hears the errors of a lost device then: they are logged, as wgpu-native logs those of a
+        // device without a hook (patches/0027).
+        if !unsafe { hub.fan_out_uncaptured(device, typ, message) } && silenced {
+            log::warn!("an error of a lost device: {}", unsafe { view_str(message) }.unwrap_or_default());
+        }
     }
 }
 
@@ -1431,15 +1510,25 @@ unsafe extern "C" fn fault_lost_trampoline(
 ) {
     let hub = unsafe { &*(userdata1 as *const FaultHub) };
     let _guard = DispatchGuard::enter();
-    hub.lost_reported.store(true, Ordering::SeqCst);
     let [u1, u2] = hub.host.lost_userdata;
+    if reason == native::WGPUDeviceLostReason_CallbackCancelled {
+        // The instance was released, the device is not lost: only the host's own callback ends here.
+        if let (Some(cb), false) = (hub.host.lost, hub.host.lost_is_default) {
+            if !hub.host_lost_called.swap(true, Ordering::SeqCst) {
+                unsafe { cb(device, reason, message, u1, u2) };
+            }
+        }
+        return;
+    }
+    hub.lost_reported.store(true, Ordering::SeqCst);
+    hub.host_silenced.store(true, Ordering::SeqCst);
     if hub.host.lost_is_default {
         unsafe { hub.fan_out_lost(device, reason, message) };
         if let Some(cb) = hub.host.lost {
             unsafe { cb(device, reason, message, u1, u2) };
         }
     } else {
-        if let Some(cb) = hub.host.lost {
+        if let (Some(cb), false) = (hub.host.lost, hub.host_lost_called.swap(true, Ordering::SeqCst)) {
             unsafe { cb(device, reason, message, u1, u2) };
         }
         unsafe { hub.fan_out_lost(device, reason, message) };
@@ -1447,11 +1536,13 @@ unsafe extern "C" fn fault_lost_trampoline(
 }
 
 /// Frees the hubs whose error sink is gone. Called with HUBS locked.
-fn prune_hubs(hubs: &mut Vec<(bridge::SinkRef, usize)>) {
-    hubs.retain(|(sink, hub)| {
+fn prune_hubs(hubs: &mut Hubs) {
+    let Hubs { all, listeners } = hubs;
+    all.retain(|(sink, hub)| {
         if sink.is_alive() {
             return true;
         }
+        listeners.retain(|(_, of, _)| of != hub);
         drop(unsafe { Box::from_raw(*hub as *mut FaultHub) });
         false
     });
@@ -1483,21 +1574,28 @@ pub unsafe extern "C" fn wgpuCodebrixDeviceAddFaultListener(
     let mut hubs = HUBS.lock().unwrap_or_else(|e| e.into_inner());
     prune_hubs(&mut hubs);
     let mut make = |host: bridge::HostFaultHandlers| -> *mut c_void {
-        Box::into_raw(Box::new(FaultHub { host, listeners: Mutex::new(Vec::new()), lost_reported: AtomicBool::new(false) })) as *mut c_void
+        Box::into_raw(Box::new(FaultHub {
+            host,
+            listeners: Mutex::new(Vec::new()),
+            lost_reported: AtomicBool::new(false),
+            host_lost_called: AtomicBool::new(host.lost_reported),
+            host_silenced: AtomicBool::new(host.lost_reported),
+        })) as *mut c_void
     };
     let hub = match unsafe {
         bridge::device_fault_hook(device, Some(fault_uncaptured_trampoline), Some(fault_lost_trampoline), Some(&mut make))
     } {
         Some(bridge::FaultHook::Existing(hub)) => hub,
         Some(bridge::FaultHook::Installed(sink, hub)) => {
-            hubs.push((sink, hub as usize));
+            hubs.all.push((sink, hub as usize));
             hub
         }
         Some(bridge::FaultHook::NotHooked) | None => return 0,
     };
+    let id = NEXT_LISTENER_ID.fetch_add(1, Ordering::Relaxed);
+    hubs.listeners.push((id, hub as usize, device as usize));
     drop(hubs);
     let hub = unsafe { &*(hub as *const FaultHub) };
-    let id = NEXT_LISTENER_ID.fetch_add(1, Ordering::Relaxed);
     hub.listeners().push(Listener { id, callbacks: *callbacks });
     id
 }
@@ -1508,21 +1606,22 @@ pub unsafe extern "C" fn wgpuCodebrixDeviceRemoveFaultListener(device: native::W
         log::error!("wgpuCodebrixDeviceRemoveFaultListener: called from inside a fault callback");
         return STATUS_ERROR;
     }
-    let removed = match unsafe { existing_hub(device) } {
-        Some(hub) => {
-            let mut listeners = hub.listeners();
-            let before = listeners.len();
-            listeners.retain(|l| l.id != listenerId);
-            listeners.len() != before
-        }
-        None => false,
-    };
-    prune_hubs(&mut HUBS.lock().unwrap_or_else(|e| e.into_inner()));
+    // `device` may be NULL or a released handle: it is compared, never used.
+    let mut hubs = HUBS.lock().unwrap_or_else(|e| e.into_inner());
+    let known = hubs.listeners.iter().position(|(id, _, of)| *id == listenerId && (device.is_null() || *of == device as usize));
+    let removed = known.is_some_and(|index| {
+        let (_, hub, _) = hubs.listeners.swap_remove(index);
+        // SAFETY: a hub in `listeners` is not freed yet, and only prune_hubs frees one, with HUBS locked.
+        let hub = unsafe { &*(hub as *const FaultHub) };
+        hub.listeners().retain(|l| l.id != listenerId);
+        true
+    });
+    prune_hubs(&mut hubs);
     if removed { STATUS_OK } else { STATUS_ERROR }
 }
 
-/// wgpuCodebrixDevicePoll observed the device lost: tell the listeners once (never the host's own
-/// callback - wgpu's default one would end the process, which this poll promises never to do).
+/// wgpuCodebrixDevicePoll observed the device lost: tell the listeners, unless they have heard of it from the
+/// device-lost callback (listeners added after the loss was reported have not).
 unsafe fn fault_listeners_poll_lost(device: native::WGPUDevice) {
     if in_fault_dispatch() {
         return;

@@ -146,7 +146,10 @@ public sealed unsafe partial class WebGpuSkiaTarget
     /// </summary>
     /// <param name="readback">A pending read-back of this target.</param>
     /// <param name="destination">At least <see cref="Width" /> x <see cref="Height" /> x 4 bytes.</param>
-    /// <returns>True when the pixels were copied; false (with <see cref="LastError" />) when the map failed or the device was lost.</returns>
+    /// <returns>
+    /// True when the pixels were copied; false (with <see cref="LastError" />) when the map failed or the device was
+    /// lost, also when it was lost after the pixels had been mapped (<paramref name="destination" /> is then untouched).
+    /// </returns>
     /// <exception cref="ObjectDisposedException">The target has been disposed.</exception>
     /// <exception cref="ArgumentException"><paramref name="readback" /> is not pending on this target, or <paramref name="destination" /> is too small.</exception>
     public bool EndReadPixels(WebGpuSkiaReadback readback, Span<byte> destination) =>
@@ -164,7 +167,11 @@ public sealed unsafe partial class WebGpuSkiaTarget
     /// The longest wait; <see cref="TimeSpan.Zero" /> or less waits without limit. When it passes the method returns
     /// false, <see cref="LastError" /> says so, and the read-back stays pending (end it again later, or cancel it).
     /// </param>
-    /// <returns>True when the pixels were copied; false when the wait timed out (still pending), the map failed or the device was lost (the slot is then free).</returns>
+    /// <returns>
+    /// True when the pixels were copied; false (with <see cref="LastError" />, <paramref name="destination" /> untouched)
+    /// when the wait timed out (still pending), the map failed or the device was lost, also when it was lost after the
+    /// pixels had been mapped and <see cref="IsReadbackReady" /> said true (the slot is then free).
+    /// </returns>
     /// <exception cref="ObjectDisposedException">The target has been disposed.</exception>
     /// <exception cref="ArgumentException"><paramref name="readback" /> is not pending on this target, or the destination is too small.</exception>
     public bool EndReadPixels(WebGpuSkiaReadback readback, Span<byte> destination, int destinationRowBytes, TimeSpan timeout)
@@ -212,13 +219,19 @@ public sealed unsafe partial class WebGpuSkiaTarget
 
         if (slot.State->Status != (uint)MapAsyncStatus.Success)
         {
-            LastError = "Read-back #" + readback.Sequence + ": the staging buffer could not be mapped (" + (MapAsyncStatus)slot.State->Status + ").";
+            LastError = "Read-back #" + readback.Sequence + ": the staging buffer could not be mapped (" + (MapAsyncStatus)slot.State->Status + ")" + (Device.IsLost ? ": the device is lost (" + Device.LostReason + ")." : ".");
             slot.Sequence = 0;
             return false;
         }
 
-        nuint size = (nuint)rowBytes * (nuint)Height;
-        byte* source = (byte*)Native.WebGpu.BufferGetConstMappedRange(slot.Buffer, 0, size);
+        byte* source = (byte*)Native.WebGpu.BufferGetConstMappedRange(slot.Buffer, 0, (nuint)rowBytes * (nuint)Height);
+        if (source == null)
+        {
+            LastError = "Read-back #" + readback.Sequence + ": " + NoMappedMemory();
+            CancelSlot(slot);
+            return false;
+        }
+
         CopyOutOfMappedRange(source, destination, destinationRowBytes);
         Native.WebGpu.BufferUnmap(slot.Buffer);
         slot.Sequence = 0;

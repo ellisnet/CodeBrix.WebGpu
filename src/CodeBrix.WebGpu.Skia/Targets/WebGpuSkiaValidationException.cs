@@ -4,8 +4,7 @@ namespace CodeBrix.WebGpu.Skia;
 
 /// <summary>
 /// Thrown by <see cref="WebGpuSkiaTarget.EndWebGpuPass" /> when the commands recorded in the pass failed WebGPU
-/// validation. Nothing was submitted (the native engine would end the process on an invalid submission, so the
-/// target checks first); the pass is closed and the target is ready for Skia drawing and the next pass.
+/// validation. Nothing was submitted; the pass is closed and the target is ready for Skia drawing and the next pass.
 /// </summary>
 public sealed class WebGpuSkiaValidationException : Exception
 {

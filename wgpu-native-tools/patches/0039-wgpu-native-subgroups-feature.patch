@@ -1,0 +1,153 @@
+CodeBrix patch 0039 - WGPUFeatureName_Subgroups (wgpu-native/src/lib.rs, conv.rs)
+
+WHAT: WebGPU's standard feature `subgroups` is reported by adapters and devices and can be required. It is the
+same thing to the engine as WGPUNativeFeature_Subgroup: requesting either one gives a device with both. The one
+exception is a Vulkan adapter that has f16 but no subgroup operations on f16 (patches/0038): it reports only
+the native feature, and a request for the standard one fails.
+WHY: since patches 0033 to 0038 every shader the WGSL standard allows with this feature compiles.
+UPSTREAM: no fix exists (gfx-rs/wgpu-native trunk, read 2026-12-27). CodeBrix's own change.
+
+--- a/wgpu-native/src/conv.rs
++++ b/wgpu-native/src/conv.rs
+@@ -1184,12 +1184,18 @@
+ 
+ /// CodeBrix (patches/0017): the features of a device request that the engine cannot give at all
+ /// (unknown to `map_feature`, which `map_features` skips), or None. `core` says whether the adapter
+-/// is a core WebGPU one, which is what WGPUFeatureName_CoreFeaturesAndLimits asks for.
+-pub fn unavailable_features(features: &[native::WGPUFeatureName], core: bool) -> Option<String> {
++/// is a core WebGPU one, which is what WGPUFeatureName_CoreFeaturesAndLimits asks for, and `subgroups`
++/// (patches/0039) whether its subgroup operations are all of WGPUFeatureName_Subgroups.
++pub fn unavailable_features(
++    features: &[native::WGPUFeatureName],
++    core: bool,
++    subgroups: bool,
++) -> Option<String> {
+     let names = features
+         .iter()
+         .filter(|f| match **f {
+             native::WGPUFeatureName_CoreFeaturesAndLimits => !core,
++            native::WGPUFeatureName_Subgroups => !subgroups,
+             f => map_feature(f).is_none(),
+         })
+         .map(|f| format!("0x{f:08X}"))
+@@ -1484,6 +1490,8 @@
+         native::WGPUFeatureName_ClipDistances => Some(Features::CLIP_DISTANCES),
+         native::WGPUFeatureName_DualSourceBlending => Some(Features::DUAL_SOURCE_BLENDING),
+         native::WGPUFeatureName_PrimitiveIndex => Some(Features::PRIMITIVE_INDEX),
++        // CodeBrix (patches/0039): the same subgroup operations as WGPUNativeFeature_Subgroup.
++        native::WGPUFeatureName_Subgroups => Some(Features::SUBGROUP),
+ 
+         // wgpu-rs only features
+         native::WGPUNativeFeature_Immediates => Some(Features::IMMEDIATES),
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -202,6 +202,8 @@
+     error_sink: ErrorSink,
+     // CodeBrix (patches/0020): for wgpuDeviceGetAdapterInfo.
+     adapter_info: wgt::AdapterInfo,
++    // CodeBrix (patches/0039): see standard_subgroups.
++    standard_subgroups: bool,
+     // CodeBrix (patches/0027)
+     loss: Arc<DeviceLoss>,
+ }
+@@ -763,11 +765,33 @@
+             }),
+             error_sink: Arc::new(Mutex::new(error_sink)),
+             adapter_info: context.adapter_get_info(adapter_id),
++            standard_subgroups: standard_subgroups(context, adapter_id),
+             loss,
+         }
+     }))
+ }
+ 
++/// CodeBrix (patches/0039): whether Features::SUBGROUP of this adapter's devices is all of WebGPU's
++/// `subgroups` feature. It is, except on a Vulkan driver that has f16 but no subgroup operations on f16,
++/// where shaders the standard allows would break Vulkan's rules.
++#[cfg(any(windows, target_os = "linux", target_os = "android"))]
++fn standard_subgroups(context: &Context, adapter_id: id::AdapterId) -> bool {
++    if !context
++        .adapter_features(adapter_id)
++        .contains(wgt::Features::SHADER_F16)
++    {
++        return true;
++    }
++    match unsafe { context.adapter_as_hal::<hal::api::Vulkan>(adapter_id) } {
++        Some(adapter) => adapter.supports_subgroup_extended_types(),
++        None => true,
++    }
++}
++#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
++fn standard_subgroups(_context: &Context, _adapter_id: id::AdapterId) -> bool {
++    true
++}
++
+ type ErrorSink = Arc<Mutex<ErrorSinkRaw>>;
+ 
+ struct ErrorScope {
+@@ -1251,19 +1275,25 @@
+         .is_webgpu_compliant();
+     let features = features.expect("invalid return pointer \"features\"");
+ 
+-    return_features(features, adapter_features, core);
++    let subgroups = standard_subgroups(context, adapter_id);
++    return_features(features, adapter_features, core, subgroups);
+ 
+     native::WGPUStatus_Success
+ }
+ 
+ // CodeBrix (patches/0017): `core` adds WGPUFeatureName_CoreFeaturesAndLimits, which wgpu has as a
+-// downlevel property and not as a feature.
++// downlevel property and not as a feature. CodeBrix (patches/0039): `subgroups` lets
++// WGPUFeatureName_Subgroups stand beside WGPUNativeFeature_Subgroup.
+ fn return_features(
+     native: &mut native::WGPUSupportedFeatures,
+     features: wgt::Features,
+     core: bool,
++    subgroups: bool,
+ ) {
+     let mut temp = conv::features_to_native(features);
++    if subgroups && features.contains(wgt::Features::SUBGROUP) {
++        temp.insert(0, native::WGPUFeatureName_Subgroups);
++    }
+     if core {
+         temp.insert(0, native::WGPUFeatureName_CoreFeaturesAndLimits);
+     }
+@@ -1339,6 +1369,9 @@
+             .adapter_downlevel_capabilities(adapter_id)
+             .is_webgpu_compliant() as native::WGPUBool;
+     }
++    if feature == native::WGPUFeatureName_Subgroups && !standard_subgroups(context, adapter_id) {
++        return false as native::WGPUBool;
++    }
+ 
+     let feature = match conv::map_feature(feature) {
+         Some(feature) => feature,
+@@ -1375,7 +1408,8 @@
+             .adapter_downlevel_capabilities(adapter_id)
+             .is_webgpu_compliant();
+         let required = make_slice(descriptor.requiredFeatures, descriptor.requiredFeatureCount);
+-        if let Some(message) = conv::unavailable_features(required, core) {
++        let subgroups = standard_subgroups(context, adapter_id);
++        if let Some(message) = conv::unavailable_features(required, core, subgroups) {
+             callback(
+                 native::WGPURequestDeviceStatus_Error,
+                 std::ptr::null_mut(),
+@@ -3359,7 +3393,7 @@
+         .is_webgpu_compliant();
+     let features = features.expect("invalid return pointer \"features\"");
+ 
+-    return_features(features, device_features, core);
++    return_features(features, device_features, core, (*device).standard_subgroups);
+ 
+     native::WGPUStatus_Success
+ }
+@@ -3466,6 +3500,9 @@
+             .device_downlevel_properties(device_id)
+             .is_webgpu_compliant() as native::WGPUBool;
+     }
++    if feature == native::WGPUFeatureName_Subgroups && !(*device).standard_subgroups {
++        return false as native::WGPUBool;
++    }
+ 
+     let feature = match conv::map_feature(feature) {
+         Some(feature) => feature,

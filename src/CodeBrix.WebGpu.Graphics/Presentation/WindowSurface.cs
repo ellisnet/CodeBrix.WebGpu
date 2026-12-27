@@ -25,8 +25,9 @@ public enum SurfaceAcquireResult
 /// </summary>
 /// <remarks>
 /// <para>
-/// The native library treats a failure to create or configure a surface as fatal (the process aborts), so the
-/// library checks everything it can first: sizes, formats and present modes against the capabilities.
+/// The library checks sizes, formats and present modes against the capabilities before it configures the surface. What
+/// the engine still refuses arrives as <see cref="GraphicsContext.UncapturedError" />, and <see cref="TryAcquire" />
+/// skips every frame until the surface is configured again.
 /// </para>
 /// <para>
 /// MULTISAMPLING (opt-in, <see cref="SetSampleCount" />; default 1 sample): a surface texture cannot be multisampled,

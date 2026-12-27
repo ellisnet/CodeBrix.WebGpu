@@ -1,0 +1,91 @@
+CodeBrix patch 0035 - the index of subgroupBroadcast, subgroupShuffle... and quadBroadcast (naga:
+front/wgsl/lower/mod.rs, valid/function.rs)
+
+WHAT: the index has the types of the WGSL standard. An invocation id may be an i32 as well as a u32, and an
+unsuffixed number does everywhere: subgroupBroadcast(v, 0), subgroupShuffle(v, i), subgroupShuffleUp(v, 1).
+Deltas and masks stay u32 only. A constant index the standard does not allow is refused: 128 or more (4 or
+more for quadBroadcast) or negative; for an override expression that is an error of the pipeline creation.
+WHY: naga gave unsuffixed numbers the type i32 and then refused everything but u32. A constant index out of
+range never selects an invocation; in SPIR-V quadBroadcast's is undefined behaviour.
+UPSTREAM: no fix exists (gfx-rs/wgpu trunk, 2026-12-27). CodeBrix's own change.
+
+--- a/naga/src/front/wgsl/lower/mod.rs
++++ b/naga/src/front/wgsl/lower/mod.rs
+@@ -4551,7 +4551,25 @@
+         let mode = if let Sg::BroadcastFirst = mode {
+             ir::GatherMode::BroadcastFirst
+         } else {
+-            let index = self.expression(args.next()?, ctx)?;
++            // CodeBrix (patches/0035): an invocation id is an i32 or a u32 (the IR has it as a u32; a
++            // negative one is out of every range), a delta or a mask is a u32. Both may be abstract.
++            let index = self.expression_for_abstract(args.next()?, ctx)?;
++            let index_span = ctx.get_expression_span(index);
++            let takes_i32 = matches!(mode, Sg::Broadcast | Sg::Shuffle | Sg::QuadBroadcast);
++            let index = if takes_i32
++                && *resolve_inner!(ctx, index) == ir::TypeInner::Scalar(ir::Scalar::I32)
++            {
++                ctx.append_expression(
++                    ir::Expression::As {
++                        expr: index,
++                        kind: ir::ScalarKind::Uint,
++                        convert: Some(4),
++                    },
++                    index_span,
++                )?
++            } else {
++                ctx.try_automatic_conversion_for_leaf_scalar(index, ir::Scalar::U32, span)?
++            };
+             match mode {
+                 Sg::BroadcastFirst => unreachable!(),
+                 Sg::Broadcast => ir::GatherMode::Broadcast(index),
+--- a/naga/src/valid/function.rs
++++ b/naga/src/valid/function.rs
+@@ -74,6 +74,8 @@
+     UnknownOperation,
+     #[error("Invocation ID must be a const-expression")]
+     InvalidInvocationIdExprType(Handle<crate::Expression>),
++    #[error("Subgroup invocation ID, delta or mask {0} is out of range, it must be less than {1}")]
++    InvocationIdOutOfRange(u32, u32),
+ }
+ 
+ #[derive(Clone, Debug, thiserror::Error)]
+@@ -265,6 +267,7 @@
+     prev_infos: &'a [FunctionInfo],
+     return_type: Option<Handle<crate::Type>>,
+     local_expr_kind: &'a crate::proc::ExpressionKindTracker,
++    gctx: crate::proc::GlobalCtx<'a>,
+ }
+ 
+ impl<'a> BlockContext<'a> {
+@@ -277,6 +280,7 @@
+     ) -> Self {
+         Self {
+             abilities: ControlFlowAbility::RETURN,
++            gctx: module.to_ctx(),
+             info,
+             expressions: &fun.expressions,
+             types: &module.types,
+@@ -739,6 +743,23 @@
+                             .into_other());
+                     }
+                 }
++                // CodeBrix (patches/0035): known when the module is validated, or, for an override
++                // expression, when the pipeline is created.
++                let limit = match *mode {
++                    crate::GatherMode::QuadBroadcast(_) => 4,
++                    _ => 128,
++                };
++                match context
++                    .gctx
++                    .get_const_val_from::<u32, _>(index, context.expressions)
++                {
++                    Ok(value) if value >= limit => {
++                        return Err(SubgroupError::InvocationIdOutOfRange(value, limit)
++                            .with_span_handle(index, context.expressions)
++                            .into_other());
++                    }
++                    _ => {}
++                }
+             }
+             crate::GatherMode::QuadSwap(_) => {}
+         }

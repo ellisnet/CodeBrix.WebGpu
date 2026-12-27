@@ -142,7 +142,7 @@ public sealed class WaterRenderer : GraphicsResource
     private readonly GpuTexture placeholderField;
     private readonly GpuTexture placeholderSun;
     private readonly List<(EnvironmentMap Environment, GpuTexture Field, GpuTexture Mask, GpuBindGroup Group)> sceneGroups = new List<(EnvironmentMap, GpuTexture, GpuTexture, GpuBindGroup)>();
-    private readonly List<(GpuTexture Sun, bool Cascaded, GpuBindGroup Group)> shadowGroups = new List<(GpuTexture, bool, GpuBindGroup)>();
+    private readonly List<KeptShadowGroup> shadowGroups = new List<KeptShadowGroup>();
     private readonly SceneLighting defaultLighting = new SceneLighting();
     private GpuShader cascadedShader;
     private GpuBuffer uniforms;
@@ -178,14 +178,8 @@ public sealed class WaterRenderer : GraphicsResource
             BindingLayoutEntry.Texture(0, Fragment, TextureSampleType.Float, TextureViewDimension.Cube),
             BindingLayoutEntry.Texture(1, Both),
             BindingLayoutEntry.Texture(2, Fragment));
-        shadowLayout = context.CreateBindGroupLayout(
-            "water sun shadow",
-            BindingLayoutEntry.Texture(0, Fragment, TextureSampleType.Depth),
-            BindingLayoutEntry.Sampler(1, Fragment, SamplerBindingType.Comparison));
-        cascadedShadowLayout = context.CreateBindGroupLayout(
-            "water sun cascades",
-            BindingLayoutEntry.Texture(0, Fragment, TextureSampleType.Depth, TextureViewDimension.Dimension2DArray),
-            BindingLayoutEntry.Sampler(1, Fragment, SamplerBindingType.Comparison));
+        shadowLayout = context.CreateBindGroupLayout("water sun shadow", SunLayoutEntries());
+        cascadedShadowLayout = context.CreateBindGroupLayout("water sun cascades", SunLayoutEntries());
         capacity = 4;
         uniforms = context.CreateBuffer((ulong)(capacity * WaterMath.SlotSize), BufferUsage.Uniform | BufferUsage.CopyDst, "water uniforms");
         uniformGroup = CreateUniformGroup();
@@ -462,7 +456,7 @@ public sealed class WaterRenderer : GraphicsResource
     {
         foreach ((EnvironmentMap _, GpuTexture _, GpuTexture _, GpuBindGroup group) in sceneGroups) group.Dispose();
         sceneGroups.Clear();
-        foreach ((GpuTexture _, bool _, GpuBindGroup group) in shadowGroups) group.Dispose();
+        foreach (KeptShadowGroup kept in shadowGroups) kept.Release();
         shadowGroups.Clear();
         captureGroup?.Dispose();
         foreach (GpuRenderPipeline pipeline in pipelines.Values) pipeline.Dispose();
@@ -563,36 +557,61 @@ public sealed class WaterRenderer : GraphicsResource
         return made;
     }
 
-    /// <summary>The sun's group: the map's 2D view (or the placeholder), or with <paramref name="cascaded" /> its 2D-array view.</summary>
+    /// <summary>
+    /// The sun's group: with <paramref name="cascaded" /> the map's 2D-array view of every layer; else the ONE layer that
+    /// <paramref name="sun" /> (the map's 2D view, or the placeholder) shows, bound as an array of one layer.
+    /// </summary>
     private GpuBindGroup ShadowGroup(GpuTexture sun, bool cascaded)
     {
         GpuTexture view = sun ?? placeholderSun;
         for (int index = shadowGroups.Count - 1; index >= 0; index--)
         {
-            (GpuTexture kept, bool c, GpuBindGroup group) = shadowGroups[index];
-            if (kept.IsDisposed)
+            KeptShadowGroup kept = shadowGroups[index];
+            if (kept.Sun.IsDisposed)
             {
-                group.Dispose();
+                kept.Release();
                 shadowGroups.RemoveAt(index);
             }
-            else if (ReferenceEquals(kept, view) && c == cascaded)
+            else if (ReferenceEquals(kept.Sun, view) && kept.Cascaded == cascaded)
             {
-                return group;
+                return kept.Group;
             }
         }
 
+        GpuTexture layer = cascaded ? null : view.CreateArrayView(view.ViewLayer, 1, "water sun shadow");
         GpuBindGroup made = Context.CreateBindGroup(
             cascaded ? cascadedShadowLayout : shadowLayout,
             cascaded ? "water sun cascades" : "water sun shadow",
-            BindingEntry.ForTexture(0, view),
+            BindingEntry.ForTexture(0, layer ?? view),
             BindingEntry.ForSampler(1, comparisonSampler));
         if (shadowGroups.Count >= KeptGroups)
         {
-            shadowGroups[0].Group.Dispose();
+            shadowGroups[0].Release();
             shadowGroups.RemoveAt(0);
         }
 
-        shadowGroups.Add((view, cascaded, made));
+        shadowGroups.Add(new KeptShadowGroup(view, cascaded, layer, made));
         return made;
+    }
+
+    /// <summary>
+    /// The entries of the sun's group, the same for one map and for cascades: the map as a 2D ARRAY of depth layers, and the
+    /// comparison sampler. One map is an array of one layer, never a plain 2D depth texture (the shader's sun map says why).
+    /// </summary>
+    /// <returns>The entries.</returns>
+    internal static BindingLayoutEntry[] SunLayoutEntries() => new[]
+    {
+        BindingLayoutEntry.Texture(0, ShaderStage.Fragment, TextureSampleType.Depth, TextureViewDimension.Dimension2DArray),
+        BindingLayoutEntry.Sampler(1, ShaderStage.Fragment, SamplerBindingType.Comparison),
+    };
+
+    /// <summary>A shadow bind group kept with what it binds: the map's view it was asked for, and the array view of one layer made for it (null with cascades).</summary>
+    private readonly record struct KeptShadowGroup(GpuTexture Sun, bool Cascaded, GpuTexture Layer, GpuBindGroup Group)
+    {
+        public void Release()
+        {
+            Group.Dispose();
+            Layer?.Dispose();
+        }
     }
 }

@@ -251,4 +251,38 @@ public unsafe class DeviceRequirementsTests : IClassFixture<SkiaGpuFixture>
         device.IsLost.Should().BeTrue();
         device.LostReason.Should().Be("Destroyed: first");
     }
+
+    [Fact]
+    public unsafe void A_destroyed_device_is_reported_lost()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        using WebGpuSkiaDevice device = WebGpuSkiaDevice.Create(OnFixtureBackend(gpu.Device));
+
+        //Act
+        Native.WebGpu.DeviceDestroy(device.Device);
+        Native.WebGpu.DevicePoll(device.Device, 1, null);
+
+        //Assert
+        device.IsLost.Should().BeTrue();
+        device.LostReason.Should().StartWith("Destroyed");
+    }
+
+    // The native device then runs its device-lost callback without a WebGpuSkiaDevice to report to.
+    [Fact]
+    public void Another_holder_can_release_the_native_device_after_the_device_is_disposed()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        WebGpuSkiaDevice device = WebGpuSkiaDevice.Create(OnFixtureBackend(gpu.Device));
+        Device native = device.Device;
+        Native.WebGpu.DeviceAddRef(native);
+
+        //Act
+        device.Dispose();
+        Native.WebGpu.DeviceRelease(native);
+
+        //Assert (reaching this line is the point: the process is alive)
+        device.IsLost.Should().BeFalse();
+    }
 }

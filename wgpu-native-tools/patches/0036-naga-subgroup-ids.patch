@@ -1,0 +1,329 @@
+CodeBrix patch 0036 - subgroup ids in workgroups of any shape, and in HLSL (naga: back/hlsl/writer.rs,
+valid/interface.rs, front/wgsl/parse/directive/language_extension.rs; wgpu-native/src/lib.rs)
+
+WHAT:
+  * subgroup_id and subgroup_invocation_id are allowed whatever the workgroup size is; naga refused them
+    unless its second and third dimension were 1.
+  * HLSL: subgroup_id and num_subgroups are counted. HLSL has no built-in value for them, and naga wrote
+    `SV_GroupIndex / WaveGetLaneCount()` and `workgroup size / WaveGetLaneCount()`, which assumes that the
+    waves hold consecutive threads and are full. Direct3D promises neither; for two-dimensional workgroups it
+    is commonly false. Now the first lane of each wave takes a number from a groupshared counter when the
+    entry point starts, the way the WGSL standard's proposal (gpuweb, proposals/subgroup-id.md) describes; the
+    counter is cleared first, because groupshared memory has no initial value. It costs a shader that uses
+    either value 4 bytes of workgroup memory and one or two barriers more.
+  * HLSL: the four subgroup values may be members of a struct in a compute shader too. The struct reached
+    the HLSL compiler with members that had no semantic.
+  * the WGSL language feature subgroup_id (these two values) is known to `requires` and reported.
+WHY: the restriction existed only because of the HLSL text (gfx-rs/wgpu issue 5555: "not confident that the
+HLSL polyfill works for workgroup sizes with multiple dimensions"); SPIR-V, MSL and GLSL have all four values
+as built-ins.
+UPSTREAM: no fix exists (gfx-rs/wgpu issue 8598 and pull request 11252, for the struct members, are open;
+read 2026-12-27). CodeBrix's own change.
+
+--- a/naga/src/back/hlsl/writer.rs
++++ b/naga/src/back/hlsl/writer.rs
+@@ -75,6 +75,20 @@
+     /// Members of generated structure
+     members: Vec<EpStructMember>,
+     local_invocation_index_name: Option<String>,
++    /// CodeBrix (patches/0036): `Some` when an input is the subgroup id or the number of subgroups.
++    subgroup_numbering: Option<SubgroupNumbering>,
++}
++
++/// CodeBrix (patches/0036): how an entry point numbers its subgroups. HLSL has no built-in value for the
++/// subgroup id, nor any rule that ties the lanes of a wave to the thread ids. So the waves count
++/// themselves in a groupshared variable when the entry point starts.
++struct SubgroupNumbering {
++    /// The groupshared counter
++    counter: String,
++    /// The local variable that holds the subgroup id
++    id: String,
++    /// The local variable that holds the number of subgroups, if an input is that
++    count: Option<String>,
+ }
+ 
+ pub(super) struct EntryPointInterface {
+@@ -622,6 +636,7 @@
+         writeln!(self.out, " {{")?;
+         let mut local_invocation_index_name = None;
+         let mut subgroup_id_used = false;
++        let mut num_subgroups_used = false;
+         for m in members.iter() {
+             // Sanity check that each IO member is a built-in or is assigned a
+             // location. Also see note about nesting in `write_ep_input_struct`.
+@@ -631,6 +646,9 @@
+                 Some(crate::Binding::BuiltIn(crate::BuiltIn::SubgroupId)) => {
+                     subgroup_id_used = true;
+                 }
++                Some(crate::Binding::BuiltIn(crate::BuiltIn::NumSubgroups)) => {
++                    num_subgroups_used = true;
++                }
+                 Some(crate::Binding::BuiltIn(crate::BuiltIn::LocalInvocationIndex)) => {
+                     local_invocation_index_name = Some(m.name.clone());
+                 }
+@@ -649,7 +667,8 @@
+             self.write_semantic(&m.binding, Some(shader_stage))?;
+             writeln!(self.out, ";")?;
+         }
+-        if subgroup_id_used && local_invocation_index_name.is_none() {
++        let numbers_subgroups = subgroup_id_used || num_subgroups_used;
++        if numbers_subgroups && local_invocation_index_name.is_none() {
+             let name = self.namer.call("local_invocation_index");
+             writeln!(self.out, "{}uint {name} : SV_GroupIndex;", back::INDENT)?;
+             local_invocation_index_name = Some(name);
+@@ -657,6 +676,19 @@
+         writeln!(self.out, "}};")?;
+         writeln!(self.out)?;
+ 
++        let subgroup_numbering = if numbers_subgroups {
++            let numbering = SubgroupNumbering {
++                counter: self.namer.call("subgroup_counter"),
++                id: self.namer.call("subgroup_id"),
++                count: num_subgroups_used.then(|| self.namer.call("num_subgroups")),
++            };
++            writeln!(self.out, "groupshared uint {};", numbering.counter)?;
++            writeln!(self.out)?;
++            Some(numbering)
++        } else {
++            None
++        };
++
+         // See ordering notes on EntryPointInterface fields
+         match shader_stage.1 {
+             Io::Input => {
+@@ -673,6 +705,7 @@
+             ty_name: struct_name,
+             members,
+             local_invocation_index_name,
++            subgroup_numbering,
+         })
+     }
+ 
+@@ -813,10 +846,15 @@
+         Ok(EntryPointInterface {
+             input: if !func.arguments.is_empty()
+                 && (stage == ShaderStage::Fragment
+-                    || func
+-                        .arguments
+-                        .iter()
+-                        .any(|arg| is_subgroup_builtin_binding(&arg.binding)))
++                    || func.arguments.iter().any(|arg| {
++                        // CodeBrix (patches/0036): the built-ins can be members of a struct as well.
++                        match module.types[arg.ty].inner {
++                            TypeInner::Struct { ref members, .. } => members
++                                .iter()
++                                .any(|member| is_subgroup_builtin_binding(&member.binding)),
++                            _ => is_subgroup_builtin_binding(&arg.binding),
++                        }
++                    }))
+             {
+                 Some(self.write_ep_input_struct(module, func, stage, ep_name)?)
+             } else {
+@@ -833,7 +871,6 @@
+ 
+     fn write_ep_argument_initialization(
+         &mut self,
+-        ep: &crate::EntryPoint,
+         ep_input: &EntryPointBinding,
+         fake_member: &EpStructMember,
+     ) -> BackendResult {
+@@ -844,19 +881,14 @@
+             Some(crate::Binding::BuiltIn(crate::BuiltIn::SubgroupInvocationId)) => {
+                 write!(self.out, "WaveGetLaneIndex()")?
+             }
+-            Some(crate::Binding::BuiltIn(crate::BuiltIn::NumSubgroups)) => write!(
+-                self.out,
+-                "({}u + WaveGetLaneCount() - 1u) / WaveGetLaneCount()",
+-                ep.workgroup_size[0] * ep.workgroup_size[1] * ep.workgroup_size[2]
+-            )?,
++            // These two always have a `subgroup_numbering`, see `write_interface_struct`.
++            Some(crate::Binding::BuiltIn(crate::BuiltIn::NumSubgroups)) => {
++                let numbering = ep_input.subgroup_numbering.as_ref().unwrap();
++                write!(self.out, "{}", numbering.count.as_ref().unwrap())?
++            }
+             Some(crate::Binding::BuiltIn(crate::BuiltIn::SubgroupId)) => {
+-                write!(
+-                    self.out,
+-                    "{}.{} / WaveGetLaneCount()",
+-                    ep_input.arg_name,
+-                    // When writing SubgroupId, we always guarantee that local_invocation_index_name is written
+-                    ep_input.local_invocation_index_name.as_ref().unwrap()
+-                )?;
++                let numbering = ep_input.subgroup_numbering.as_ref().unwrap();
++                write!(self.out, "{}", numbering.id)?
+             }
+             _ => {
+                 write!(self.out, "{}.{}", ep_input.arg_name, fake_member.name)?;
+@@ -865,6 +897,37 @@
+         Ok(())
+     }
+ 
++    /// CodeBrix (patches/0036): write the statements that give every subgroup of the workgroup a number.
++    fn write_subgroup_numbering(&mut self, ep_input: &EntryPointBinding) -> BackendResult {
++        let Some(ref numbering) = ep_input.subgroup_numbering else {
++            return Ok(());
++        };
++        let SubgroupNumbering {
++            ref counter,
++            ref id,
++            ref count,
++        } = *numbering;
++        let level = back::INDENT;
++        writeln!(
++            self.out,
++            "{level}if ({}.{} == 0u) {{ {counter} = 0u; }}",
++            ep_input.arg_name,
++            ep_input.local_invocation_index_name.as_ref().unwrap()
++        )?;
++        writeln!(self.out, "{level}GroupMemoryBarrierWithGroupSync();")?;
++        writeln!(self.out, "{level}uint {id} = 0u;")?;
++        writeln!(
++            self.out,
++            "{level}if (WaveIsFirstLane()) {{ InterlockedAdd({counter}, 1u, {id}); }}"
++        )?;
++        writeln!(self.out, "{level}{id} = WaveReadLaneFirst({id});")?;
++        if let Some(ref count) = *count {
++            writeln!(self.out, "{level}GroupMemoryBarrierWithGroupSync();")?;
++            writeln!(self.out, "{level}const uint {count} = {counter};")?;
++        }
++        Ok(())
++    }
++
+     /// Write an entry point preface that initializes the arguments as specified in IR.
+     fn write_ep_arguments_initialization(
+         &mut self,
+@@ -872,7 +935,6 @@
+         func: &crate::Function,
+         ep_index: u16,
+     ) -> BackendResult {
+-        let ep = &module.entry_points[ep_index as usize];
+         let ep_input = match self
+             .entry_point_io
+             .get_mut(&(ep_index as usize))
+@@ -883,6 +945,7 @@
+             Some(ep_input) => ep_input,
+             None => return Ok(()),
+         };
++        self.write_subgroup_numbering(&ep_input)?;
+         let mut fake_iter = ep_input.members.iter();
+         for (arg_index, arg) in func.arguments.iter().enumerate() {
+             write!(self.out, "{}", back::INDENT)?;
+@@ -893,11 +956,7 @@
+                 TypeInner::Array { base, size, .. } => {
+                     self.write_array_size(module, base, size)?;
+                     write!(self.out, " = ")?;
+-                    self.write_ep_argument_initialization(
+-                        ep,
+-                        &ep_input,
+-                        fake_iter.next().unwrap(),
+-                    )?;
++                    self.write_ep_argument_initialization(&ep_input, fake_iter.next().unwrap())?;
+                     writeln!(self.out, ";")?;
+                 }
+                 TypeInner::Struct { ref members, .. } => {
+@@ -907,7 +966,6 @@
+                             write!(self.out, ", ")?;
+                         }
+                         self.write_ep_argument_initialization(
+-                            ep,
+                             &ep_input,
+                             fake_iter.next().unwrap(),
+                         )?;
+@@ -916,11 +974,7 @@
+                 }
+                 _ => {
+                     write!(self.out, " = ")?;
+-                    self.write_ep_argument_initialization(
+-                        ep,
+-                        &ep_input,
+-                        fake_iter.next().unwrap(),
+-                    )?;
++                    self.write_ep_argument_initialization(&ep_input, fake_iter.next().unwrap())?;
+                     writeln!(self.out, ";")?;
+                 }
+             }
+--- a/naga/src/front/wgsl/parse/directive/language_extension.rs
++++ b/naga/src/front/wgsl/parse/directive/language_extension.rs
+@@ -17,6 +17,7 @@
+     const PACKED4X8_INTEGER_DOT_PRODUCT: &'static str = "packed_4x8_integer_dot_product";
+     const UNRESTRICTED_POINTER_PARAMETERS: &'static str = "unrestricted_pointer_parameters";
+     const POINTER_COMPOSITE_ACCESS: &'static str = "pointer_composite_access";
++    const SUBGROUP_ID: &'static str = "subgroup_id";
+ 
+     /// Convert from a sentinel word in WGSL into its associated [`LanguageExtension`], if possible.
+     pub fn from_ident(s: &str) -> Option<Self> {
+@@ -33,6 +34,8 @@
+             Self::POINTER_COMPOSITE_ACCESS => {
+                 Self::Implemented(ImplementedLanguageExtension::PointerCompositeAccess)
+             }
++            // CodeBrix (patches/0036)
++            Self::SUBGROUP_ID => Self::Implemented(ImplementedLanguageExtension::SubgroupId),
+             _ => return None,
+         })
+     }
+@@ -57,6 +60,8 @@
+     ReadOnlyAndReadWriteStorageTextures,
+     Packed4x8IntegerDotProduct,
+     PointerCompositeAccess,
++    /// The built-in values `subgroup_id` and `num_subgroups`, for shaders with subgroups.
++    SubgroupId,
+ }
+ 
+ impl ImplementedLanguageExtension {
+@@ -65,6 +70,7 @@
+         Self::ReadOnlyAndReadWriteStorageTextures,
+         Self::Packed4x8IntegerDotProduct,
+         Self::PointerCompositeAccess,
++        Self::SubgroupId,
+     ];
+ 
+     /// Returns slice of all variants of [`ImplementedLanguageExtension`].
+@@ -84,6 +90,7 @@
+             ImplementedLanguageExtension::PointerCompositeAccess => {
+                 LanguageExtension::POINTER_COMPOSITE_ACCESS
+             }
++            ImplementedLanguageExtension::SubgroupId => LanguageExtension::SUBGROUP_ID,
+         }
+     }
+ }
+--- a/naga/src/valid/interface.rs
++++ b/naga/src/valid/interface.rs
+@@ -113,8 +113,6 @@
+     },
+     #[error("`@blend_src` can only be used on struct members, not directly on entry point I/O")]
+     BlendSrcNotOnStructMember,
+-    #[error("Workgroup size is multi dimensional, `@builtin(subgroup_id)` and `@builtin(subgroup_invocation_id)` are not supported.")]
+-    InvalidMultiDimensionalSubgroupBuiltIn,
+     #[error("The `@per_primitive` attribute can only be used in fragment shader inputs or mesh shader primitive outputs")]
+     InvalidPerPrimitive,
+     #[error("Non-builtin members of a mesh primitive output struct must be decorated with `@per_primitive`")]
+@@ -278,14 +276,6 @@
+                     return Err(VaryingError::UnsupportedCapability(required));
+                 }
+ 
+-                if matches!(
+-                    built_in,
+-                    crate::BuiltIn::SubgroupId | crate::BuiltIn::SubgroupInvocationId
+-                ) && ep.workgroup_size[1..].iter().any(|&s| s > 1)
+-                {
+-                    return Err(VaryingError::InvalidMultiDimensionalSubgroupBuiltIn);
+-                }
+-
+                 let (visible, type_good) = match built_in {
+                     Bi::BaseInstance | Bi::BaseVertex | Bi::VertexIndex => (
+                         self.stage == St::Vertex && !self.output,
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -1100,10 +1100,11 @@
+ ];
+ 
+ // naga's ImplementedLanguageExtension::VARIANTS.
+-static WGSL_LANGUAGE_FEATURES: [native::WGPUWGSLLanguageFeatureName; 3] = [
++static WGSL_LANGUAGE_FEATURES: [native::WGPUWGSLLanguageFeatureName; 4] = [
+     native::WGPUWGSLLanguageFeatureName_ReadonlyAndReadwriteStorageTextures,
+     native::WGPUWGSLLanguageFeatureName_Packed4x8IntegerDotProduct,
+     native::WGPUWGSLLanguageFeatureName_PointerCompositeAccess,
++    native::WGPUWGSLLanguageFeatureName_SubgroupId,
+ ];
+ const _: () = assert!(
+     naga::front::wgsl::ImplementedLanguageExtension::VARIANTS.len() == WGSL_LANGUAGE_FEATURES.len()

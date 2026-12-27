@@ -4,8 +4,8 @@
 //   d6079ccf2131cbc608f1d43cb41ee935b4b799b85dc3498f4f5b1a3ecae9e6a7  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/schema.json
 //   f9e2ef6f1b5f91ad1c077c15c6fba5f55e6f52935af2adef40bc5597b06bb5ca  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/webgpu.yml
 //   183a0ac74481dcfee98821d890058dec9e6ff167d95475e524ae2b6de674af51  wgpu-native-tools/specs/wgpu.yml
-//   2784405e2cfa2600e8b0382ad2b80a4da3e0abc1a075dcae076408488c4ce4cb  wgpu-native-tools/specs/codebrix.yml
-//   59fbcc4895d378814f4409a36e9864a722394dc4995a04cdc814702c66e10740  wgpu-native-tools/specs/proc-table-notes.txt
+//   068de7b809d31b26a09aaece6114cb3383368d884a64583ea519bd834edf1794  wgpu-native-tools/specs/codebrix.yml
+//   e99d8f02a2b31ad4aa6e06dfa0d2ae50285de9349fb36c676e01aae19efa3d22  wgpu-native-tools/specs/proc-table-notes.txt
 
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -304,26 +304,26 @@ public unsafe partial struct CodebrixProcTable
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsOnError,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsOnError,
-        CodebrixProcStatus.AbortsUnimplemented,
-        CodebrixProcStatus.AbortsOnError,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
@@ -343,8 +343,6 @@ public unsafe partial struct CodebrixProcTable
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Unsupported,
-        CodebrixProcStatus.AbortsOnError,
-        CodebrixProcStatus.AbortsOnError,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
@@ -355,9 +353,9 @@ public unsafe partial struct CodebrixProcTable
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
@@ -371,9 +369,9 @@ public unsafe partial struct CodebrixProcTable
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
@@ -385,102 +383,86 @@ public unsafe partial struct CodebrixProcTable
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsOnError,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
-        CodebrixProcStatus.AbortsUnimplemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsOnError,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
+        CodebrixProcStatus.Unsupported,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsOnError,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
-        CodebrixProcStatus.AbortsOnError,
-        CodebrixProcStatus.AbortsOnError,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsOnError,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
@@ -494,9 +476,11 @@ public unsafe partial struct CodebrixProcTable
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
@@ -504,7 +488,6 @@ public unsafe partial struct CodebrixProcTable
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
@@ -514,46 +497,63 @@ public unsafe partial struct CodebrixProcTable
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
-        CodebrixProcStatus.AbortsUnimplemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsOnError,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsOnError,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
+        CodebrixProcStatus.Unsupported,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
         CodebrixProcStatus.Implemented,
         CodebrixProcStatus.Implemented,
-        CodebrixProcStatus.AbortsUnimplemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Implemented,
+        CodebrixProcStatus.Unsupported,
     };
 
     private static readonly BackendType[] BackendTable =
@@ -864,7 +864,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Adapter, void> AdapterRelease;
 
     /// <summary><c>wgpuAdapterRequestDevice</c> - see <see cref="WebGpu.AdapterRequestDevice" />.</summary>
-    /// <remarks>ABORTS on the first uncaptured error when DeviceDescriptor.uncapturedErrorCallbackInfo.callback is not set (the default handler ends the process).</remarks>
+    /// <remarks>NOTE: a required feature the engine does not know fails the request. The device-lost callback runs once, whatever its mode, inside the call that finds the loss. Without DeviceDescriptor.uncapturedErrorCallbackInfo.callback, uncaptured errors are only logged (wgpuSetLogCallback).</remarks>
     public delegate* unmanaged[Cdecl]<Adapter, DeviceDescriptor*, RequestDeviceCallbackInfo, Future> AdapterRequestDevice;
 
     /// <summary><c>wgpuBindGroupAddRef</c> - see <see cref="WebGpu.BindGroupAddRef" />.</summary>
@@ -877,14 +877,14 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<BindGroupLayout, void> BindGroupLayoutRelease;
 
     /// <summary><c>wgpuBindGroupLayoutSetLabel</c> - see <see cref="WebGpu.BindGroupLayoutSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<BindGroupLayout, StringView, void> BindGroupLayoutSetLabel;
 
     /// <summary><c>wgpuBindGroupRelease</c> - see <see cref="WebGpu.BindGroupRelease" />.</summary>
     public delegate* unmanaged[Cdecl]<BindGroup, void> BindGroupRelease;
 
     /// <summary><c>wgpuBindGroupSetLabel</c> - see <see cref="WebGpu.BindGroupSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<BindGroup, StringView, void> BindGroupSetLabel;
 
     /// <summary><c>wgpuBufferAddRef</c> - see <see cref="WebGpu.BufferAddRef" />.</summary>
@@ -894,15 +894,14 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Buffer, void> BufferDestroy;
 
     /// <summary><c>wgpuBufferGetConstMappedRange</c> - see <see cref="WebGpu.BufferGetConstMappedRange" />.</summary>
-    /// <remarks>ABORTS when the buffer is not mapped (for this mode) or the offset/size is misaligned (8/4) or out of range.</remarks>
+    /// <remarks>NOTE: returns NULL and logs when the buffer is not mapped or the offset/size is misaligned (8/4) or out of range.</remarks>
     public delegate* unmanaged[Cdecl]<Buffer, nuint, nuint, void*> BufferGetConstMappedRange;
 
     /// <summary><c>wgpuBufferGetMapState</c> - see <see cref="WebGpu.BufferGetMapState" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (track the map state yourself).</remarks>
     public delegate* unmanaged[Cdecl]<Buffer, BufferMapState> BufferGetMapState;
 
     /// <summary><c>wgpuBufferGetMappedRange</c> - see <see cref="WebGpu.BufferGetMappedRange" />.</summary>
-    /// <remarks>ABORTS when the buffer is not mapped (for this mode) or the offset/size is misaligned (8/4) or out of range.</remarks>
+    /// <remarks>NOTE: returns NULL and logs when the buffer is not mapped or the offset/size is misaligned (8/4) or out of range; a buffer mapped for reading is accepted.</remarks>
     public delegate* unmanaged[Cdecl]<Buffer, nuint, nuint, void*> BufferGetMappedRange;
 
     /// <summary><c>wgpuBufferGetSize</c> - see <see cref="WebGpu.BufferGetSize" />.</summary>
@@ -912,24 +911,25 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Buffer, BufferUsage> BufferGetUsage;
 
     /// <summary><c>wgpuBufferMapAsync</c> - see <see cref="WebGpu.BufferMapAsync" />.</summary>
+    /// <remarks>NOTE: a map still pending when the device is destroyed, released for the last time or lost calls back with WGPUMapAsyncStatus_Aborted; one asked for afterwards calls back inside the call with WGPUMapAsyncStatus_Error.</remarks>
     public delegate* unmanaged[Cdecl]<Buffer, MapMode, nuint, nuint, BufferMapCallbackInfo, Future> BufferMapAsync;
 
     /// <summary><c>wgpuBufferReadMappedRange</c> - see <see cref="WebGpu.BufferReadMappedRange" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (use wgpuBufferGetConstMappedRange).</remarks>
+    /// <remarks>NOTE: returns WGPUStatus_Error and logs when the buffer is not mapped or the range is misaligned (8/4) or out of range.</remarks>
     public delegate* unmanaged[Cdecl]<Buffer, nuint, void*, nuint, Status> BufferReadMappedRange;
 
     /// <summary><c>wgpuBufferRelease</c> - see <see cref="WebGpu.BufferRelease" />.</summary>
     public delegate* unmanaged[Cdecl]<Buffer, void> BufferRelease;
 
     /// <summary><c>wgpuBufferSetLabel</c> - see <see cref="WebGpu.BufferSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<Buffer, StringView, void> BufferSetLabel;
 
     /// <summary><c>wgpuBufferUnmap</c> - see <see cref="WebGpu.BufferUnmap" />.</summary>
     public delegate* unmanaged[Cdecl]<Buffer, void> BufferUnmap;
 
     /// <summary><c>wgpuBufferWriteMappedRange</c> - see <see cref="WebGpu.BufferWriteMappedRange" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (use wgpuBufferGetMappedRange).</remarks>
+    /// <remarks>NOTE: returns WGPUStatus_Error and logs when the buffer is not mapped for writing or the range is misaligned (8/4) or out of range.</remarks>
     public delegate* unmanaged[Cdecl]<Buffer, nuint, void*, nuint, Status> BufferWriteMappedRange;
 
     /// <summary><c>wgpuCodebrixAdapterGetDownlevelCapabilities</c> - see <see cref="WebGpu.CodebrixAdapterGetDownlevelCapabilities" />.</summary>
@@ -972,6 +972,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Device, uint, ulong, ulong*, CodebrixPollResult*, Status> CodebrixDevicePoll;
 
     /// <summary><c>wgpuCodebrixDeviceRemoveFaultListener</c> - see <see cref="WebGpu.CodebrixDeviceRemoveFaultListener" />.</summary>
+    /// <remarks>NOTE: finds the listener by its id; the device is only compared and may be NULL or released already.</remarks>
     public delegate* unmanaged[Cdecl]<Device, ulong, Status> CodebrixDeviceRemoveFaultListener;
 
     /// <summary><c>wgpuCodebrixGetApiVersion</c> - see <see cref="WebGpu.CodebrixGetApiVersion" />.</summary>
@@ -991,11 +992,11 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Instance, CodebrixD3d12AdoptDescriptor*, Adapter*, Device*, Status> CodebrixInstanceAdoptD3d12Device;
 
     /// <summary><c>wgpuCodebrixInstanceAdoptMetalDevice</c> - see <see cref="WebGpu.CodebrixInstanceAdoptMetalDevice" />.</summary>
-    /// <remarks>ABORTS on the first uncaptured error: the adopted device has the default uncaptured-error handler (use error scopes).</remarks>
+    /// <remarks>NOTE: the adopted device has the default uncaptured-error handler, which only logs (wgpuSetLogCallback): use error scopes or a fault listener.</remarks>
     public delegate* unmanaged[Cdecl]<Instance, CodebrixMetalAdoptDescriptor*, Adapter*, Device*, Status> CodebrixInstanceAdoptMetalDevice;
 
     /// <summary><c>wgpuCodebrixInstanceAdoptVulkanDevice</c> - see <see cref="WebGpu.CodebrixInstanceAdoptVulkanDevice" />.</summary>
-    /// <remarks>ABORTS on the first uncaptured error: the adopted device has the default uncaptured-error handler (use error scopes).</remarks>
+    /// <remarks>NOTE: the adopted device has the default uncaptured-error handler, which only logs (wgpuSetLogCallback): use error scopes or a fault listener.</remarks>
     public delegate* unmanaged[Cdecl]<Instance, CodebrixVulkanAdoptDescriptor*, Adapter*, Device*, Status> CodebrixInstanceAdoptVulkanDevice;
 
     /// <summary><c>wgpuCodebrixPipelineCacheAddRef</c> - see <see cref="WebGpu.CodebrixPipelineCacheAddRef" />.</summary>
@@ -1014,6 +1015,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Texture, CodebrixD3d12TextureInfo*, Status> CodebrixTextureGetD3d12Info;
 
     /// <summary><c>wgpuCodebrixTextureGetVulkanInfo</c> - see <see cref="WebGpu.CodebrixTextureGetVulkanInfo" />.</summary>
+    /// <remarks>NOTE: the image survives a loss of the device from this call on, until the texture's last release or wgpuTextureDestroy; WGPUStatus_Error once the device is lost.</remarks>
     public delegate* unmanaged[Cdecl]<Texture, CodebrixVulkanTextureInfo*, Status> CodebrixTextureGetVulkanInfo;
 
     /// <summary><c>wgpuCodebrixVulkanAdoptRequirementsFreeMembers</c> - see <see cref="WebGpu.CodebrixVulkanAdoptRequirementsFreeMembers" />.</summary>
@@ -1029,7 +1031,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<CommandBuffer, void> CommandBufferRelease;
 
     /// <summary><c>wgpuCommandBufferSetLabel</c> - see <see cref="WebGpu.CommandBufferSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<CommandBuffer, StringView, void> CommandBufferSetLabel;
 
     /// <summary><c>wgpuCommandEncoderAddRef</c> - see <see cref="WebGpu.CommandEncoderAddRef" />.</summary>
@@ -1078,7 +1080,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<CommandEncoder, QuerySet, uint, uint, Buffer, ulong, void> CommandEncoderResolveQuerySet;
 
     /// <summary><c>wgpuCommandEncoderSetLabel</c> - see <see cref="WebGpu.CommandEncoderSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<CommandEncoder, StringView, void> CommandEncoderSetLabel;
 
     /// <summary><c>wgpuCommandEncoderWriteTimestamp</c> - see <see cref="WebGpu.CommandEncoderWriteTimestamp" />.</summary>
@@ -1121,7 +1123,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<ComputePassEncoder, uint, void*, nuint, void> ComputePassEncoderSetImmediates;
 
     /// <summary><c>wgpuComputePassEncoderSetLabel</c> - see <see cref="WebGpu.ComputePassEncoderSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<ComputePassEncoder, StringView, void> ComputePassEncoderSetLabel;
 
     /// <summary><c>wgpuComputePassEncoderSetPipeline</c> - see <see cref="WebGpu.ComputePassEncoderSetPipeline" />.</summary>
@@ -1140,10 +1142,11 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<ComputePipeline, void> ComputePipelineRelease;
 
     /// <summary><c>wgpuComputePipelineSetLabel</c> - see <see cref="WebGpu.ComputePipelineSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<ComputePipeline, StringView, void> ComputePipelineSetLabel;
 
     /// <summary><c>wgpuCreateInstance</c> - see <see cref="WebGpu.CreateInstance" />.</summary>
+    /// <remarks>NOTE: returns NULL and logs when timed waits (timedWaitAnyMaxCount) or an instance feature the engine lacks is required.</remarks>
     public delegate* unmanaged[Cdecl]<InstanceDescriptor*, Instance> CreateInstance;
 
     /// <summary><c>wgpuDeviceAddRef</c> - see <see cref="WebGpu.DeviceAddRef" />.</summary>
@@ -1165,7 +1168,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Device, ComputePipelineDescriptor*, ComputePipeline> DeviceCreateComputePipeline;
 
     /// <summary><c>wgpuDeviceCreateComputePipelineAsync</c> - see <see cref="WebGpu.DeviceCreateComputePipelineAsync" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (create pipelines synchronously).</remarks>
+    /// <remarks>NOTE: creates the pipeline and calls back before it returns, whatever the callback mode; a failure goes to the callback only. Returns the null future.</remarks>
     public delegate* unmanaged[Cdecl]<Device, ComputePipelineDescriptor*, CreateComputePipelineAsyncCallbackInfo, Future> DeviceCreateComputePipelineAsync;
 
     /// <summary><c>wgpuDeviceCreatePipelineLayout</c> - see <see cref="WebGpu.DeviceCreatePipelineLayout" />.</summary>
@@ -1175,14 +1178,14 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Device, QuerySetDescriptor*, QuerySet> DeviceCreateQuerySet;
 
     /// <summary><c>wgpuDeviceCreateRenderBundleEncoder</c> - see <see cref="WebGpu.DeviceCreateRenderBundleEncoder" />.</summary>
-    /// <remarks>ABORTS on impossible colour/depth formats or sample counts.</remarks>
+    /// <remarks>NOTE: impossible colour/depth formats or sample counts go to the device's error scopes / uncaptured-error callback; no pass accepts the bundle of the encoder returned then.</remarks>
     public delegate* unmanaged[Cdecl]<Device, RenderBundleEncoderDescriptor*, RenderBundleEncoder> DeviceCreateRenderBundleEncoder;
 
     /// <summary><c>wgpuDeviceCreateRenderPipeline</c> - see <see cref="WebGpu.DeviceCreateRenderPipeline" />.</summary>
     public delegate* unmanaged[Cdecl]<Device, RenderPipelineDescriptor*, RenderPipeline> DeviceCreateRenderPipeline;
 
     /// <summary><c>wgpuDeviceCreateRenderPipelineAsync</c> - see <see cref="WebGpu.DeviceCreateRenderPipelineAsync" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (create pipelines synchronously).</remarks>
+    /// <remarks>NOTE: creates the pipeline and calls back before it returns, whatever the callback mode; a failure goes to the callback only. Returns the null future.</remarks>
     public delegate* unmanaged[Cdecl]<Device, RenderPipelineDescriptor*, CreateRenderPipelineAsyncCallbackInfo, Future> DeviceCreateRenderPipelineAsync;
 
     /// <summary><c>wgpuDeviceCreateSampler</c> - see <see cref="WebGpu.DeviceCreateSampler" />.</summary>
@@ -1201,10 +1204,10 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Device, TextureDescriptor*, Texture> DeviceCreateTexture;
 
     /// <summary><c>wgpuDeviceDestroy</c> - see <see cref="WebGpu.DeviceDestroy" />.</summary>
+    /// <remarks>NOTE: the device-lost callback runs (reason Destroyed) at the first wgpuDevicePoll / wgpuInstanceProcessEvents that finds the queue empty, or when the device is released.</remarks>
     public delegate* unmanaged[Cdecl]<Device, void> DeviceDestroy;
 
     /// <summary><c>wgpuDeviceGetAdapterInfo</c> - see <see cref="WebGpu.DeviceGetAdapterInfo" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (use wgpuAdapterGetInfo).</remarks>
     public delegate* unmanaged[Cdecl]<Device, AdapterInfo*, Status> DeviceGetAdapterInfo;
 
     /// <summary><c>wgpuDeviceGetFeatures</c> - see <see cref="WebGpu.DeviceGetFeatures" />.</summary>
@@ -1214,7 +1217,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Device, Limits*, Status> DeviceGetLimits;
 
     /// <summary><c>wgpuDeviceGetLostFuture</c> - see <see cref="WebGpu.DeviceGetLostFuture" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
+    /// <remarks>UNSUPPORTED: always returns the null future (id 0): this engine has no futures.</remarks>
     public delegate* unmanaged[Cdecl]<Device, Future> DeviceGetLostFuture;
 
     /// <summary><c>wgpuDeviceGetNativeMetalDevice</c> - see <see cref="WebGpu.DeviceGetNativeMetalDevice" />.</summary>
@@ -1237,67 +1240,65 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Device, ErrorFilter, void> DevicePushErrorScope;
 
     /// <summary><c>wgpuDeviceRelease</c> - see <see cref="WebGpu.DeviceRelease" />.</summary>
+    /// <remarks>NOTE: the last reference destroys the device: the device-lost callback runs then, with a null device, unless it has run before.</remarks>
     public delegate* unmanaged[Cdecl]<Device, void> DeviceRelease;
 
     /// <summary><c>wgpuDeviceSetLabel</c> - see <see cref="WebGpu.DeviceSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<Device, StringView, void> DeviceSetLabel;
 
     /// <summary><c>wgpuDeviceStartGraphicsDebuggerCapture</c> - see <see cref="WebGpu.DeviceStartGraphicsDebuggerCapture" />.</summary>
+    /// <remarks>NOTE: always returns 1, with or without a graphics debugger: the engine does not say whether a capture started.</remarks>
     public delegate* unmanaged[Cdecl]<Device, uint> DeviceStartGraphicsDebuggerCapture;
 
     /// <summary><c>wgpuDeviceStopGraphicsDebuggerCapture</c> - see <see cref="WebGpu.DeviceStopGraphicsDebuggerCapture" />.</summary>
     public delegate* unmanaged[Cdecl]<Device, void> DeviceStopGraphicsDebuggerCapture;
 
     /// <summary><c>wgpuExternalTextureAddRef</c> - see <see cref="WebGpu.ExternalTextureAddRef" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: this engine has no external textures.</remarks>
     public delegate* unmanaged[Cdecl]<ExternalTexture, void> ExternalTextureAddRef;
 
     /// <summary><c>wgpuExternalTextureRelease</c> - see <see cref="WebGpu.ExternalTextureRelease" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: this engine has no external textures.</remarks>
     public delegate* unmanaged[Cdecl]<ExternalTexture, void> ExternalTextureRelease;
 
     /// <summary><c>wgpuExternalTextureSetLabel</c> - see <see cref="WebGpu.ExternalTextureSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<ExternalTexture, StringView, void> ExternalTextureSetLabel;
 
     /// <summary><c>wgpuGenerateReport</c> - see <see cref="WebGpu.GenerateReport" />.</summary>
     public delegate* unmanaged[Cdecl]<Instance, GlobalReport*, void> GenerateReport;
 
     /// <summary><c>wgpuGetInstanceFeatures</c> - see <see cref="WebGpu.GetInstanceFeatures" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
     public delegate* unmanaged[Cdecl]<SupportedInstanceFeatures*, void> GetInstanceFeatures;
 
     /// <summary><c>wgpuGetInstanceLimits</c> - see <see cref="WebGpu.GetInstanceLimits" />.</summary>
     public delegate* unmanaged[Cdecl]<InstanceLimits*, Status> GetInstanceLimits;
 
     /// <summary><c>wgpuGetProcAddress</c> - see <see cref="WebGpu.GetProcAddress" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (use this table instead).</remarks>
+    /// <remarks>NOTE: finds every function this library exports, for all backends (wgpuCodebrixGetProcStatus says which ones work); NULL for any other name.</remarks>
     public delegate* unmanaged[Cdecl]<StringView, delegate* unmanaged[Cdecl]<void>> GetProcAddress;
 
     /// <summary><c>wgpuGetVersion</c> - see <see cref="WebGpu.GetVersion" />.</summary>
     public delegate* unmanaged[Cdecl]<uint> GetVersion;
 
     /// <summary><c>wgpuHasInstanceFeature</c> - see <see cref="WebGpu.HasInstanceFeature" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
     public delegate* unmanaged[Cdecl]<InstanceFeatureName, uint> HasInstanceFeature;
 
     /// <summary><c>wgpuInstanceAddRef</c> - see <see cref="WebGpu.InstanceAddRef" />.</summary>
     public delegate* unmanaged[Cdecl]<Instance, void> InstanceAddRef;
 
     /// <summary><c>wgpuInstanceCreateSurface</c> - see <see cref="WebGpu.InstanceCreateSurface" />.</summary>
-    /// <remarks>ABORTS on window/display handles that do not belong together.</remarks>
+    /// <remarks>NOTE: returns NULL and logs when the window/display handles are missing, do not belong together or are refused by the driver.</remarks>
     public delegate* unmanaged[Cdecl]<Instance, SurfaceDescriptor*, Surface> InstanceCreateSurface;
 
     /// <summary><c>wgpuInstanceEnumerateAdapters</c> - see <see cref="WebGpu.InstanceEnumerateAdapters" />.</summary>
     public delegate* unmanaged[Cdecl]<Instance, InstanceEnumerateAdapterOptions*, Adapter*, nuint> InstanceEnumerateAdapters;
 
     /// <summary><c>wgpuInstanceGetWGSLLanguageFeatures</c> - see <see cref="WebGpu.InstanceGetWGSLLanguageFeatures" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
     public delegate* unmanaged[Cdecl]<Instance, SupportedWGSLLanguageFeatures*, void> InstanceGetWGSLLanguageFeatures;
 
     /// <summary><c>wgpuInstanceHasWGSLLanguageFeature</c> - see <see cref="WebGpu.InstanceHasWGSLLanguageFeature" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
     public delegate* unmanaged[Cdecl]<Instance, WGSLLanguageFeatureName, uint> InstanceHasWGSLLanguageFeature;
 
     /// <summary><c>wgpuInstanceProcessEvents</c> - see <see cref="WebGpu.InstanceProcessEvents" />.</summary>
@@ -1305,13 +1306,14 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Instance, void> InstanceProcessEvents;
 
     /// <summary><c>wgpuInstanceRelease</c> - see <see cref="WebGpu.InstanceRelease" />.</summary>
+    /// <remarks>NOTE: the last reference cancels the device-lost callbacks of devices that still live (WGPUDeviceLostReason_CallbackCancelled): release the devices first.</remarks>
     public delegate* unmanaged[Cdecl]<Instance, void> InstanceRelease;
 
     /// <summary><c>wgpuInstanceRequestAdapter</c> - see <see cref="WebGpu.InstanceRequestAdapter" />.</summary>
     public delegate* unmanaged[Cdecl]<Instance, RequestAdapterOptions*, RequestAdapterCallbackInfo, Future> InstanceRequestAdapter;
 
     /// <summary><c>wgpuInstanceWaitAny</c> - see <see cref="WebGpu.InstanceWaitAny" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (pump wgpuInstanceProcessEvents / wgpuDevicePoll).</remarks>
+    /// <remarks>UNSUPPORTED: always returns WGPUWaitStatus_Error: this engine has no futures (pump wgpuInstanceProcessEvents / wgpuDevicePoll).</remarks>
     public delegate* unmanaged[Cdecl]<Instance, nuint, FutureWaitInfo*, ulong, WaitStatus> InstanceWaitAny;
 
     /// <summary><c>wgpuPipelineLayoutAddRef</c> - see <see cref="WebGpu.PipelineLayoutAddRef" />.</summary>
@@ -1321,14 +1323,14 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<PipelineLayout, void> PipelineLayoutRelease;
 
     /// <summary><c>wgpuPipelineLayoutSetLabel</c> - see <see cref="WebGpu.PipelineLayoutSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<PipelineLayout, StringView, void> PipelineLayoutSetLabel;
 
     /// <summary><c>wgpuQuerySetAddRef</c> - see <see cref="WebGpu.QuerySetAddRef" />.</summary>
     public delegate* unmanaged[Cdecl]<QuerySet, void> QuerySetAddRef;
 
     /// <summary><c>wgpuQuerySetDestroy</c> - see <see cref="WebGpu.QuerySetDestroy" />.</summary>
-    /// <remarks>ABORTS together with the later wgpuQuerySetRelease (dropped twice): never call it, release the set.</remarks>
+    /// <remarks>NOTE: does nothing early: the memory is freed when the last reference is released, and a use after the destroy is not an error.</remarks>
     public delegate* unmanaged[Cdecl]<QuerySet, void> QuerySetDestroy;
 
     /// <summary><c>wgpuQuerySetGetCount</c> - see <see cref="WebGpu.QuerySetGetCount" />.</summary>
@@ -1341,7 +1343,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<QuerySet, void> QuerySetRelease;
 
     /// <summary><c>wgpuQuerySetSetLabel</c> - see <see cref="WebGpu.QuerySetSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<QuerySet, StringView, void> QuerySetSetLabel;
 
     /// <summary><c>wgpuQueueAddRef</c> - see <see cref="WebGpu.QueueAddRef" />.</summary>
@@ -1360,15 +1362,15 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Queue, void> QueueRelease;
 
     /// <summary><c>wgpuQueueSetLabel</c> - see <see cref="WebGpu.QueueSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<Queue, StringView, void> QueueSetLabel;
 
     /// <summary><c>wgpuQueueSubmit</c> - see <see cref="WebGpu.QueueSubmit" />.</summary>
-    /// <remarks>ABORTS on an invalid command buffer (finish inside an error scope; do not submit on error), on work using a mapped buffer or a destroyed buffer/texture.</remarks>
+    /// <remarks>NOTE: an invalid or already submitted command buffer, or work using a mapped buffer or a destroyed buffer/texture, goes to the device's error scopes / uncaptured-error callback; nothing of the call runs then.</remarks>
     public delegate* unmanaged[Cdecl]<Queue, nuint, CommandBuffer*, void> QueueSubmit;
 
     /// <summary><c>wgpuQueueSubmitForIndex</c> - see <see cref="WebGpu.QueueSubmitForIndex" />.</summary>
-    /// <remarks>ABORTS on an invalid command buffer (finish inside an error scope; do not submit on error), on work using a mapped buffer or a destroyed buffer/texture.</remarks>
+    /// <remarks>NOTE: fails like wgpuQueueSubmit; the index returned then is one that waiting for fails until a later submission succeeds.</remarks>
     public delegate* unmanaged[Cdecl]<Queue, nuint, CommandBuffer*, ulong> QueueSubmitForIndex;
 
     /// <summary><c>wgpuQueueWriteBuffer</c> - see <see cref="WebGpu.QueueWriteBuffer" />.</summary>
@@ -1396,7 +1398,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<RenderBundleEncoder, Buffer, ulong, void> RenderBundleEncoderDrawIndirect;
 
     /// <summary><c>wgpuRenderBundleEncoderFinish</c> - see <see cref="WebGpu.RenderBundleEncoderFinish" />.</summary>
-    /// <remarks>ABORTS when the bundle's commands fail validation.</remarks>
+    /// <remarks>NOTE: invalid commands go to the device's error scopes / uncaptured-error callback, and the bundle returned is invalid; so it is, with an error that is only logged, after the last release of the device.</remarks>
     public delegate* unmanaged[Cdecl]<RenderBundleEncoder, RenderBundleDescriptor*, RenderBundle> RenderBundleEncoderFinish;
 
     /// <summary><c>wgpuRenderBundleEncoderInsertDebugMarker</c> - see <see cref="WebGpu.RenderBundleEncoderInsertDebugMarker" />.</summary>
@@ -1421,7 +1423,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<RenderBundleEncoder, Buffer, IndexFormat, ulong, ulong, void> RenderBundleEncoderSetIndexBuffer;
 
     /// <summary><c>wgpuRenderBundleEncoderSetLabel</c> - see <see cref="WebGpu.RenderBundleEncoderSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<RenderBundleEncoder, StringView, void> RenderBundleEncoderSetLabel;
 
     /// <summary><c>wgpuRenderBundleEncoderSetPipeline</c> - see <see cref="WebGpu.RenderBundleEncoderSetPipeline" />.</summary>
@@ -1434,7 +1436,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<RenderBundle, void> RenderBundleRelease;
 
     /// <summary><c>wgpuRenderBundleSetLabel</c> - see <see cref="WebGpu.RenderBundleSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<RenderBundle, StringView, void> RenderBundleSetLabel;
 
     /// <summary><c>wgpuRenderPassEncoderAddRef</c> - see <see cref="WebGpu.RenderPassEncoderAddRef" />.</summary>
@@ -1507,7 +1509,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<RenderPassEncoder, Buffer, IndexFormat, ulong, ulong, void> RenderPassEncoderSetIndexBuffer;
 
     /// <summary><c>wgpuRenderPassEncoderSetLabel</c> - see <see cref="WebGpu.RenderPassEncoderSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<RenderPassEncoder, StringView, void> RenderPassEncoderSetLabel;
 
     /// <summary><c>wgpuRenderPassEncoderSetPipeline</c> - see <see cref="WebGpu.RenderPassEncoderSetPipeline" />.</summary>
@@ -1538,7 +1540,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<RenderPipeline, void> RenderPipelineRelease;
 
     /// <summary><c>wgpuRenderPipelineSetLabel</c> - see <see cref="WebGpu.RenderPipelineSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<RenderPipeline, StringView, void> RenderPipelineSetLabel;
 
     /// <summary><c>wgpuSamplerAddRef</c> - see <see cref="WebGpu.SamplerAddRef" />.</summary>
@@ -1548,7 +1550,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Sampler, void> SamplerRelease;
 
     /// <summary><c>wgpuSamplerSetLabel</c> - see <see cref="WebGpu.SamplerSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<Sampler, StringView, void> SamplerSetLabel;
 
     /// <summary><c>wgpuSetLogCallback</c> - see <see cref="WebGpu.SetLogCallback" />.</summary>
@@ -1561,25 +1563,23 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<ShaderModule, void> ShaderModuleAddRef;
 
     /// <summary><c>wgpuShaderModuleGetCompilationInfo</c> - see <see cref="WebGpu.ShaderModuleGetCompilationInfo" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (use an error scope around shader creation).</remarks>
+    /// <remarks>NOTE: calls back before it returns, whatever the callback mode; reports errors only (the engine has no warnings). Returns the null future.</remarks>
     public delegate* unmanaged[Cdecl]<ShaderModule, CompilationInfoCallbackInfo, Future> ShaderModuleGetCompilationInfo;
 
     /// <summary><c>wgpuShaderModuleRelease</c> - see <see cref="WebGpu.ShaderModuleRelease" />.</summary>
     public delegate* unmanaged[Cdecl]<ShaderModule, void> ShaderModuleRelease;
 
     /// <summary><c>wgpuShaderModuleSetLabel</c> - see <see cref="WebGpu.ShaderModuleSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<ShaderModule, StringView, void> ShaderModuleSetLabel;
 
     /// <summary><c>wgpuSupportedFeaturesFreeMembers</c> - see <see cref="WebGpu.SupportedFeaturesFreeMembers" />.</summary>
     public delegate* unmanaged[Cdecl]<SupportedFeatures, void> SupportedFeaturesFreeMembers;
 
     /// <summary><c>wgpuSupportedInstanceFeaturesFreeMembers</c> - see <see cref="WebGpu.SupportedInstanceFeaturesFreeMembers" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
     public delegate* unmanaged[Cdecl]<SupportedInstanceFeatures, void> SupportedInstanceFeaturesFreeMembers;
 
     /// <summary><c>wgpuSupportedWGSLLanguageFeaturesFreeMembers</c> - see <see cref="WebGpu.SupportedWGSLLanguageFeaturesFreeMembers" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
     public delegate* unmanaged[Cdecl]<SupportedWGSLLanguageFeatures, void> SupportedWGSLLanguageFeaturesFreeMembers;
 
     /// <summary><c>wgpuSurfaceAddRef</c> - see <see cref="WebGpu.SurfaceAddRef" />.</summary>
@@ -1589,14 +1589,14 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<SurfaceCapabilities, void> SurfaceCapabilitiesFreeMembers;
 
     /// <summary><c>wgpuSurfaceConfigure</c> - see <see cref="WebGpu.SurfaceConfigure" />.</summary>
-    /// <remarks>ABORTS on a configuration the surface's capabilities do not allow.</remarks>
+    /// <remarks>NOTE: a configuration the surface's capabilities do not allow goes to the device's error scopes / uncaptured-error callback, and the surface is unconfigured. Destroys the current texture.</remarks>
     public delegate* unmanaged[Cdecl]<Surface, SurfaceConfiguration*, void> SurfaceConfigure;
 
     /// <summary><c>wgpuSurfaceGetCapabilities</c> - see <see cref="WebGpu.SurfaceGetCapabilities" />.</summary>
     public delegate* unmanaged[Cdecl]<Surface, Adapter, SurfaceCapabilities*, Status> SurfaceGetCapabilities;
 
     /// <summary><c>wgpuSurfaceGetCurrentTexture</c> - see <see cref="WebGpu.SurfaceGetCurrentTexture" />.</summary>
-    /// <remarks>ABORTS on an unconfigured surface.</remarks>
+    /// <remarks>NOTE: WGPUSurfaceGetCurrentTextureStatus_Error, a NULL texture and a log message for an unconfigured surface, a texture that is neither presented nor released, or a lost device.</remarks>
     public delegate* unmanaged[Cdecl]<Surface, SurfaceTexture*, void> SurfaceGetCurrentTexture;
 
     /// <summary><c>wgpuSurfacePresent</c> - see <see cref="WebGpu.SurfacePresent" />.</summary>
@@ -1606,7 +1606,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Surface, void> SurfaceRelease;
 
     /// <summary><c>wgpuSurfaceSetLabel</c> - see <see cref="WebGpu.SurfaceSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<Surface, StringView, void> SurfaceSetLabel;
 
     /// <summary><c>wgpuSurfaceUnconfigure</c> - see <see cref="WebGpu.SurfaceUnconfigure" />.</summary>
@@ -1643,7 +1643,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Texture, uint> TextureGetSampleCount;
 
     /// <summary><c>wgpuTextureGetTextureBindingViewDimension</c> - see <see cref="WebGpu.TextureGetTextureBindingViewDimension" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine.</remarks>
+    /// <remarks>NOTE: always WGPUTextureViewDimension_Undefined, WebGPU's answer on a core device (the value exists in compatibility mode only).</remarks>
     public delegate* unmanaged[Cdecl]<Texture, TextureViewDimension> TextureGetTextureBindingViewDimension;
 
     /// <summary><c>wgpuTextureGetUsage</c> - see <see cref="WebGpu.TextureGetUsage" />.</summary>
@@ -1656,7 +1656,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<Texture, void> TextureRelease;
 
     /// <summary><c>wgpuTextureSetLabel</c> - see <see cref="WebGpu.TextureSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<Texture, StringView, void> TextureSetLabel;
 
     /// <summary><c>wgpuTextureViewAddRef</c> - see <see cref="WebGpu.TextureViewAddRef" />.</summary>
@@ -1666,7 +1666,7 @@ public unsafe partial struct CodebrixProcTable
     public delegate* unmanaged[Cdecl]<TextureView, void> TextureViewRelease;
 
     /// <summary><c>wgpuTextureViewSetLabel</c> - see <see cref="WebGpu.TextureViewSetLabel" />.</summary>
-    /// <remarks>ABORTS: not implemented by the engine (set labels through the descriptors).</remarks>
+    /// <remarks>UNSUPPORTED: does nothing: the engine fixes a label when the object is created (set labels through the descriptors).</remarks>
     public delegate* unmanaged[Cdecl]<TextureView, StringView, void> TextureViewSetLabel;
 }
 

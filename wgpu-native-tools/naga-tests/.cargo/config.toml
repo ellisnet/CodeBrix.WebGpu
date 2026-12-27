@@ -1,0 +1,9 @@
+# Every Rust crate comes from this repository, as in ../codebrix-wgpu/.cargo/config.toml.
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "../vendor"
+
+[net]
+offline = true

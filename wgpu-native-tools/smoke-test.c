@@ -9,11 +9,14 @@
  *   - wgpuCodebrixGetApiVersion == WGPU_CODEBRIX_API_VERSION (4), wgpuGetVersion == 29.0.1.1 packed,
  *     wgpuCodebrixGetBuildInfo (with a non-empty `patches` fix-set list);
  *   - wgpuCodebrixSetMetalPreciseMath: Success on a macOS build, Error elsewhere (patches/0010);
- *   - with the export list: wgpuCodebrixGetProcStatus by ordinal (WaitAny AbortsUnimplemented,
+ *   - with the export list: wgpuCodebrixGetProcStatus by ordinal (WaitAny Unsupported,
  *     DeviceCreateBuffer Implemented, the D3D12 getter NotAvailableOnBackend off Windows,
  *     DeviceCreatePipelineCache Implemented where Vulkan is compiled in (else NotAvailableOnBackend),
  *     PipelineCacheRelease Implemented everywhere, past the end Unknown);
  *   - wgpuCodebrixGetStructLayout for well-known structs == sizeof / alignof here, unknown -> Error;
+ *   - wgpuGetProcAddress (every name of the export list == the loader's address, an unknown name ->
+ *     NULL), a request for timed waits -> a NULL instance, the instance and WGSL language features,
+ *     wgpuInstanceWaitAny -> Error (patches/0019, 0020), a surface without a window -> NULL (patches/0028);
  *   - instance, wgpuInstanceEnumerateAdapters, request adapter + device. NO ADAPTER (a container,
  *     an emulator, a CI box without a GPU) => prints "SKIPPED: no adapter", releases, exits 0;
  *   - a compute pass doubling 256 u32 with readback;
@@ -21,6 +24,17 @@
  *   - wgpuBufferMapAsync with WGPU_WHOLE_MAP_SIZE at offset 8 maps to the end (patches/0006), and
  *     wgpuDevicePoll on a second device with the first device's submission index returns false,
  *     the failure captured by a Validation error scope, the process alive (patches/0007);
+ *   - what used to end the process (patches/0016 to 0024): wgpuDeviceGetAdapterInfo == the adapter's,
+ *     a SetLabel function, an unknown required feature -> the request fails, wgpuBufferGetMapState and
+ *     the mapped ranges of an unmapped buffer -> NULL / Error, wgpuQuerySetDestroy + Release, an invalid
+ *     command buffer submitted -> a Validation error, an asynchronous pipeline -> Success, the
+ *     compilation info of a broken shader -> a message, an impossible render bundle encoder -> a
+ *     Validation error (patches/0030), and an uncaptured error on a device without a callback -> logged;
+ *   - the device-lost callback: once for a destroyed device, once (without a device) for one that is only
+ *     released (patches/0027); a map still pending then -> Aborted (patches/0041); after the release, finishing
+ *     a render bundle -> an invalid bundle (patches/0042), and a fault listener is removed without the device;
+ *   - WGPUFeatureName_Subgroups: a shader with `enable subgroups;` in a two-dimensional workgroup, or, on an
+ *     adapter without it, the directive refused (patches/0033 to 0039);
  *   - wgpuCodebrixDeviceGetBackend (== the adapter's backend), then per backend:
  *       Vulkan: GetVulkanInfo (non-null handles), TextureGetVulkanInfo (VkFormat 37), a texture
  *               WRAPPED from that VkImage (CreateTextureFromVulkanImage) cleared to a new colour and
@@ -98,6 +112,7 @@ typedef void (*PFN_wgpuGenerateReport)(WGPUInstance, WGPUGlobalReport *);
 typedef size_t (*PFN_wgpuInstanceEnumerateAdapters)(WGPUInstance, WGPUInstanceEnumerateAdapterOptions const *, WGPUAdapter *);
 typedef WGPUBool (*PFN_wgpuDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 typedef WGPUSubmissionIndex (*PFN_wgpuQueueSubmitForIndex)(WGPUQueue, size_t, WGPUCommandBuffer const *);
+typedef void (*PFN_wgpuSetLogCallback)(WGPULogCallback, void *);
 typedef void *(*PFN_wgpuDeviceGetNativeMetalDevice)(WGPUDevice);
 typedef void *(*PFN_wgpuQueueGetNativeMetalCommandQueue)(WGPUQueue);
 typedef void *(*PFN_wgpuTextureGetNativeMetalTexture)(WGPUTexture);
@@ -157,6 +172,23 @@ typedef void *(*PFN_wgpuTextureGetNativeMetalTexture)(WGPUTexture);
     X(wgpuCodebrixDeviceRemoveFaultListener, WGPUProcCodebrixDeviceRemoveFaultListener) \
     X(wgpuCodebrixSetMetalPreciseMath, WGPUProcCodebrixSetMetalPreciseMath) \
     X(wgpuAdapterHasFeature, WGPUProcAdapterHasFeature) \
+    X(wgpuGetProcAddress, WGPUProcGetProcAddress) X(wgpuSetLogCallback, PFN_wgpuSetLogCallback) \
+    X(wgpuGetInstanceFeatures, WGPUProcGetInstanceFeatures) X(wgpuHasInstanceFeature, WGPUProcHasInstanceFeature) \
+    X(wgpuSupportedInstanceFeaturesFreeMembers, WGPUProcSupportedInstanceFeaturesFreeMembers) \
+    X(wgpuInstanceGetWGSLLanguageFeatures, WGPUProcInstanceGetWGSLLanguageFeatures) \
+    X(wgpuInstanceHasWGSLLanguageFeature, WGPUProcInstanceHasWGSLLanguageFeature) \
+    X(wgpuSupportedWGSLLanguageFeaturesFreeMembers, WGPUProcSupportedWGSLLanguageFeaturesFreeMembers) \
+    X(wgpuInstanceWaitAny, WGPUProcInstanceWaitAny) X(wgpuDeviceGetAdapterInfo, WGPUProcDeviceGetAdapterInfo) \
+    X(wgpuBufferSetLabel, WGPUProcBufferSetLabel) X(wgpuBufferGetMapState, WGPUProcBufferGetMapState) \
+    X(wgpuBufferGetMappedRange, WGPUProcBufferGetMappedRange) X(wgpuBufferReadMappedRange, WGPUProcBufferReadMappedRange) \
+    X(wgpuDeviceCreateQuerySet, WGPUProcDeviceCreateQuerySet) X(wgpuQuerySetDestroy, WGPUProcQuerySetDestroy) \
+    X(wgpuQuerySetRelease, WGPUProcQuerySetRelease) \
+    X(wgpuDeviceCreateComputePipelineAsync, WGPUProcDeviceCreateComputePipelineAsync) \
+    X(wgpuShaderModuleGetCompilationInfo, WGPUProcShaderModuleGetCompilationInfo) \
+    X(wgpuDeviceDestroy, WGPUProcDeviceDestroy) X(wgpuDeviceCreateRenderBundleEncoder, WGPUProcDeviceCreateRenderBundleEncoder) \
+    X(wgpuRenderBundleEncoderRelease, WGPUProcRenderBundleEncoderRelease) \
+    X(wgpuRenderBundleEncoderFinish, WGPUProcRenderBundleEncoderFinish) X(wgpuRenderBundleRelease, WGPUProcRenderBundleRelease) \
+    X(wgpuInstanceCreateSurface, WGPUProcInstanceCreateSurface) X(wgpuInstanceProcessEvents, WGPUProcInstanceProcessEvents) \
     X(wgpuCodebrixDeviceCreatePipelineCache, WGPUProcCodebrixDeviceCreatePipelineCache) \
     X(wgpuCodebrixAdapterGetPipelineCacheKey, WGPUProcCodebrixAdapterGetPipelineCacheKey) \
     X(wgpuCodebrixPipelineCacheGetData, WGPUProcCodebrixPipelineCacheGetData) \
@@ -193,6 +225,23 @@ static void on_device(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStr
     (void)u2;
     if (status != WGPURequestDeviceStatus_Success) print_sv("request device failed", message);
     *(WGPUDevice *)u1 = status == WGPURequestDeviceStatus_Success ? device : NULL;
+}
+/* The engine's log: only the default uncaptured-error handler's message is looked for (patches/0016). */
+static int g_default_handler_logs;
+static void on_log(WGPULogLevel level, WGPUStringView message, void *userdata) {
+    static const char text[] = "wgpu uncaptured error";
+    (void)level; (void)userdata;
+    size_t n = message.length == WGPU_STRLEN ? (message.data ? strlen(message.data) : 0) : message.length;
+    if (n >= sizeof text - 1 && memcmp(message.data, text, sizeof text - 1) == 0) g_default_handler_logs++;
+}
+static void on_compute_pipeline(WGPUCreatePipelineAsyncStatus status, WGPUComputePipeline pipeline, WGPUStringView message, void *u1, void *u2) {
+    (void)message;
+    *(WGPUCreatePipelineAsyncStatus *)u1 = status;
+    *(WGPUComputePipeline *)u2 = pipeline;
+}
+static void on_compilation_info(WGPUCompilationInfoRequestStatus status, struct WGPUCompilationInfo const *info, void *u1, void *u2) {
+    (void)u2;
+    *(size_t *)u1 = status == WGPUCompilationInfoRequestStatus_Success ? info->messageCount : 999;
 }
 static int g_uncaptured_errors;
 static void on_uncaptured_error(WGPUDevice const *device, WGPUErrorType type, WGPUStringView message, void *u1, void *u2) {
@@ -375,18 +424,13 @@ static int compute_doubling_cached(WGPUDevice device, WGPUCodebrixPipelineCache 
 }
 static int compute_doubling(WGPUDevice device) { return compute_doubling_cached(device, NULL); }
 
-/* patches/0010: a NaN made on the GPU (0/0 from a buffer, so nothing folds it) compared with itself.
-   Returns 1 when `x != x` held, 0 when it did not, -1 when the readback failed. */
-static const char *k_wgsl_nan =
-    "@group(0) @binding(0) var<storage, read_write> data: array<u32>;\n"
-    "@compute @workgroup_size(1)\n"
-    "fn main() { let zero = bitcast<f32>(data[0]); let x = zero / zero; data[1] = select(0u, 1u, x != x); }\n";
-
-static int compute_nan_unequal(WGPUDevice device) {
-    uint32_t input[2] = { 0u, 7u };   /* 0.0f, and a sentinel the shader overwrites */
+/* Runs one workgroup of `code` on a storage buffer holding `words` and reads the buffer back into them; 0 when
+   the readback failed. */
+static int compute_words(WGPUDevice device, const char *code, uint32_t *words, size_t count) {
+    size_t size = count * sizeof *words;
     WGPUQueue queue = p_wgpuDeviceGetQueue(device);
     WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    wgsl.code = sv(k_wgsl_nan);
+    wgsl.code = sv(code);
     WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     smd.nextInChain = &wgsl.chain;
     WGPUShaderModule module = p_wgpuDeviceCreateShaderModule(device, &smd);
@@ -395,17 +439,17 @@ static int compute_nan_unequal(WGPUDevice device) {
     cpd.compute.entryPoint = sv("main");
     WGPUComputePipeline pipeline = p_wgpuDeviceCreateComputePipeline(device, &cpd);
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    bd.size = sizeof input;
+    bd.size = size;
     bd.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
     WGPUBuffer storage = p_wgpuDeviceCreateBuffer(device, &bd);
     bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
     WGPUBuffer readback = p_wgpuDeviceCreateBuffer(device, &bd);
-    p_wgpuQueueWriteBuffer(queue, storage, 0, input, sizeof input);
+    p_wgpuQueueWriteBuffer(queue, storage, 0, words, size);
     WGPUBindGroupLayout bgl = p_wgpuComputePipelineGetBindGroupLayout(pipeline, 0);
     WGPUBindGroupEntry entry = WGPU_BIND_GROUP_ENTRY_INIT;
     entry.binding = 0;
     entry.buffer = storage;
-    entry.size = sizeof input;
+    entry.size = size;
     WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     bgd.layout = bgl;
     bgd.entryCount = 1;
@@ -418,12 +462,12 @@ static int compute_nan_unequal(WGPUDevice device) {
     p_wgpuComputePassEncoderDispatchWorkgroups(pass, 1, 1, 1);
     p_wgpuComputePassEncoderEnd(pass);
     p_wgpuComputePassEncoderRelease(pass);
-    p_wgpuCommandEncoderCopyBufferToBuffer(enc, storage, 0, readback, 0, sizeof input);
+    p_wgpuCommandEncoderCopyBufferToBuffer(enc, storage, 0, readback, 0, size);
     submit(device, queue, enc);
-    int result = -1;
-    if (map_and_wait(device, readback, sizeof input)) {
-        const uint32_t *out = (const uint32_t *)p_wgpuBufferGetConstMappedRange(readback, 0, sizeof input);
-        if (out && out[1] <= 1u) result = (int)out[1];
+    int ok = 0;
+    if (map_and_wait(device, readback, size)) {
+        const uint32_t *out = (const uint32_t *)p_wgpuBufferGetConstMappedRange(readback, 0, size);
+        if (out) { memcpy(words, out, size); ok = 1; }
         p_wgpuBufferUnmap(readback);
     }
     p_wgpuBindGroupRelease(bg);
@@ -433,7 +477,55 @@ static int compute_nan_unequal(WGPUDevice device) {
     p_wgpuComputePipelineRelease(pipeline);
     p_wgpuShaderModuleRelease(module);
     p_wgpuQueueRelease(queue);
-    return result;
+    return ok;
+}
+
+/* patches/0010: a NaN made on the GPU (0/0 from a buffer, so nothing folds it) compared with itself.
+   Returns 1 when `x != x` held, 0 when it did not, -1 when the readback failed. */
+static const char *k_wgsl_nan =
+    "@group(0) @binding(0) var<storage, read_write> data: array<u32>;\n"
+    "@compute @workgroup_size(1)\n"
+    "fn main() { let zero = bitcast<f32>(data[0]); let x = zero / zero; data[1] = select(0u, 1u, x != x); }\n";
+
+static int compute_nan_unequal(WGPUDevice device) {
+    uint32_t words[2] = { 0u, 7u };   /* 0.0f, and a sentinel the shader overwrites */
+    return compute_words(device, k_wgsl_nan, words, 2) && words[1] <= 1u ? (int)words[1] : -1;
+}
+
+/* patches/0033 to 0039: WGSL's subgroups in a two-dimensional workgroup. Every invocation writes its place;
+   `wrong` counts the statements about its subgroup that do not hold. */
+static const char *k_wgsl_subgroups =
+    "enable subgroups;\n"
+    "struct Data { elected: atomic<u32>, wrong: atomic<u32>, subgroups: u32, unused: u32, place: array<u32, 64> }\n"
+    "@group(0) @binding(0) var<storage, read_write> data: Data;\n"
+    "@compute @workgroup_size(8, 8)\n"
+    "fn main(@builtin(local_invocation_index) i: u32, @builtin(subgroup_id) id: u32, @builtin(subgroup_invocation_id) me: u32,\n"
+    "        @builtin(subgroup_size) size: u32, @builtin(num_subgroups) subgroups: u32) {\n"
+    "    data.place[i] = id * 256u + me;\n"
+    "    if i == 0u { data.subgroups = subgroups; }\n"
+    "    if subgroupElect() { atomicAdd(&data.elected, 1u); }\n"
+    "    let everyone = countOneBits(subgroupBallot(true));\n"
+    "    let members = everyone.x + everyone.y + everyone.z + everyone.w;\n"
+    "    let right = me < size && members == subgroupAdd(1u) && subgroupMax(me) + 1u == members && subgroupBroadcast(me, 0) == 0u\n"
+    "        && subgroupShuffle(i, me) == i && subgroupExclusiveAdd(1u) == me && subgroupAll(id < subgroups);\n"
+    "    if !right { atomicAdd(&data.wrong, 1u); }\n"
+    "}\n";
+
+static int compute_subgroups(WGPUDevice device, uint32_t *subgroups) {
+    uint32_t words[68];
+    memset(words, 0, sizeof words);
+    if (!compute_words(device, k_wgsl_subgroups, words, 68)) return 0;
+    uint32_t members[64] = { 0 };
+    int ok = words[1] == 0 && words[2] >= 1 && words[2] <= 64 && words[0] == words[2];
+    *subgroups = words[2];
+    for (int i = 0; i < 64 && ok; i++) {
+        uint32_t id = words[4 + i] / 256u;
+        ok = id < words[2];
+        if (ok) members[id]++;
+        for (int k = 0; k < i && ok; k++) ok = words[4 + k] != words[4 + i];
+    }
+    for (uint32_t id = 0; id < words[2] && ok; id++) ok = members[id] > 0;
+    return ok;
 }
 
 static WGPUTextureDescriptor rt_descriptor(void) {
@@ -553,6 +645,216 @@ static int foreign_index_poll(WGPUAdapter adapter, WGPUDevice device) {
     return index > 0 && polled == 0 && captured == WGPUErrorType_Validation;
 }
 
+static WGPUShaderModule wgsl_module(WGPUDevice device, const char *code) {
+    WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT;
+    src.code = sv(code);
+    WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    md.nextInChain = &src.chain;
+    return p_wgpuDeviceCreateShaderModule(device, &md);
+}
+/* patches/0016 to 0024: calls that ended the process. Reaching the end of this function is half the test. */
+static void check_former_aborts(WGPUAdapter adapter, WGPUDevice device, const WGPUAdapterInfo *adapter_info) {
+    WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+    WGPUStatus st = p_wgpuDeviceGetAdapterInfo(device, &info);
+    check(st == WGPUStatus_Success && info.backendType == adapter_info->backendType && info.deviceID == adapter_info->deviceID
+          && info.device.length == adapter_info->device.length && !memcmp(info.device.data, adapter_info->device.data, info.device.length),
+          "wgpuDeviceGetAdapterInfo == the adapter's information");
+    p_wgpuAdapterInfoFreeMembers(info);
+
+    WGPUFeatureName foreign = (WGPUFeatureName)0x0005000F;
+    WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
+    dd.requiredFeatureCount = 1;
+    dd.requiredFeatures = &foreign;
+    WGPUDevice refused = NULL, plain = NULL;
+    WGPURequestDeviceCallbackInfo rcb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    rcb.mode = WGPUCallbackMode_AllowSpontaneous;
+    rcb.callback = on_device;
+    rcb.userdata1 = &refused;
+    p_wgpuAdapterRequestDevice(adapter, &dd, rcb);
+    check(refused == NULL, "a device request with an unknown feature fails");
+
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.size = 16;
+    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer buffer = p_wgpuDeviceCreateBuffer(device, &bd);
+    uint32_t words[4];
+    p_wgpuBufferSetLabel(buffer, sv("a label"));
+    check(p_wgpuBufferGetMapState(buffer) == WGPUBufferMapState_Unmapped && p_wgpuBufferGetMappedRange(buffer, 0, 16) == NULL
+          && p_wgpuBufferGetConstMappedRange(buffer, 0, 16) == NULL
+          && p_wgpuBufferReadMappedRange(buffer, 0, words, 16) == WGPUStatus_Error,
+          "an unmapped buffer: map state Unmapped, mapped ranges NULL / Error");
+    bd.mappedAtCreation = 1;
+    WGPUBuffer mapped = p_wgpuDeviceCreateBuffer(device, &bd);
+    int ok = p_wgpuBufferGetMapState(mapped) == WGPUBufferMapState_Mapped && p_wgpuBufferGetMappedRange(mapped, 0, 16) != NULL;
+    p_wgpuBufferUnmap(mapped);
+    check(ok && p_wgpuBufferGetMapState(mapped) == WGPUBufferMapState_Unmapped, "a buffer mapped at creation: map state Mapped, then Unmapped");
+
+    WGPUQuerySetDescriptor qd = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+    qd.type = WGPUQueryType_Occlusion;
+    qd.count = 2;
+    WGPUQuerySet queries = p_wgpuDeviceCreateQuerySet(device, &qd);
+    p_wgpuQuerySetDestroy(queries);
+    p_wgpuQuerySetRelease(queries);
+    check(1, "wgpuQuerySetDestroy followed by wgpuQuerySetRelease");
+
+    /* The copy's source lacks CopySrc, so the finished command buffer is invalid. */
+    WGPUQueue queue = p_wgpuDeviceGetQueue(device);
+    p_wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+    WGPUCommandEncoder enc = p_wgpuDeviceCreateCommandEncoder(device, NULL);
+    p_wgpuCommandEncoderCopyBufferToBuffer(enc, buffer, 0, mapped, 0, 16);
+    WGPUCommandBuffer cmd = p_wgpuCommandEncoderFinish(enc, NULL);
+    WGPUErrorType finished = pop_scope(device);
+    p_wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+    p_wgpuQueueSubmit(queue, 1, &cmd);
+    WGPUErrorType submitted = pop_scope(device);
+    p_wgpuCommandBufferRelease(cmd);
+    p_wgpuCommandEncoderRelease(enc);
+    p_wgpuQueueRelease(queue);
+    p_wgpuBufferRelease(mapped);
+    p_wgpuBufferRelease(buffer);
+    check(finished == WGPUErrorType_Validation && submitted == WGPUErrorType_Validation,
+          "wgpuQueueSubmit of an invalid command buffer -> a Validation error");
+    check(compute_doubling(device), "the device still works after it (readback exact)");
+
+    WGPUShaderModule module = wgsl_module(device, "@compute @workgroup_size(1) fn main() {}");
+    WGPUComputePipelineDescriptor pd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    pd.compute.module = module;
+    pd.compute.entryPoint = sv("main");
+    WGPUCreatePipelineAsyncStatus status = (WGPUCreatePipelineAsyncStatus)0;
+    WGPUComputePipeline pipeline = NULL;
+    WGPUCreateComputePipelineAsyncCallbackInfo pcb = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+    pcb.mode = WGPUCallbackMode_AllowSpontaneous;
+    pcb.callback = on_compute_pipeline;
+    pcb.userdata1 = &status;
+    pcb.userdata2 = &pipeline;
+    p_wgpuDeviceCreateComputePipelineAsync(device, &pd, pcb);
+    check(status == WGPUCreatePipelineAsyncStatus_Success && pipeline != NULL, "wgpuDeviceCreateComputePipelineAsync -> Success and a pipeline");
+    if (pipeline) p_wgpuComputePipelineRelease(pipeline);
+
+    p_wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+    WGPUShaderModule broken = wgsl_module(device, "fn broken( {}");
+    pop_scope(device);
+    size_t good_messages = 999, broken_messages = 0;
+    WGPUCompilationInfoCallbackInfo icb = WGPU_COMPILATION_INFO_CALLBACK_INFO_INIT;
+    icb.mode = WGPUCallbackMode_AllowSpontaneous;
+    icb.callback = on_compilation_info;
+    icb.userdata1 = &good_messages;
+    p_wgpuShaderModuleGetCompilationInfo(module, icb);
+    icb.userdata1 = &broken_messages;
+    p_wgpuShaderModuleGetCompilationInfo(broken, icb);
+    check(good_messages == 0 && broken_messages == 1, "wgpuShaderModuleGetCompilationInfo: no message for a good shader, one for a broken one");
+    p_wgpuShaderModuleRelease(broken);
+    p_wgpuShaderModuleRelease(module);
+
+    WGPUTextureFormat depth_as_color = WGPUTextureFormat_Depth32Float;
+    WGPURenderBundleEncoderDescriptor rbd = WGPU_RENDER_BUNDLE_ENCODER_DESCRIPTOR_INIT;
+    rbd.colorFormatCount = 1;
+    rbd.colorFormats = &depth_as_color;
+    rbd.sampleCount = 1;
+    p_wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+    WGPURenderBundleEncoder bundle = p_wgpuDeviceCreateRenderBundleEncoder(device, &rbd);
+    check(pop_scope(device) == WGPUErrorType_Validation && bundle != NULL, "a render bundle encoder with an impossible format -> a Validation error");
+    if (bundle) p_wgpuRenderBundleEncoderRelease(bundle);
+
+    rcb.userdata1 = &plain;
+    p_wgpuAdapterRequestDevice(adapter, NULL, rcb);
+    int logged = g_default_handler_logs;
+    if (plain) provoke_validation_error(plain);
+    check(plain != NULL && g_default_handler_logs == logged + 1, "an uncaptured error on a device without a callback is logged");
+    if (plain) p_wgpuDeviceRelease(plain);
+}
+
+/* patches/0027: the device-lost callback runs once: for wgpuDeviceDestroy, and for the last release. */
+/* The standard feature is there where the engine's own is, and what it promises works. Without it the directive is
+   refused. */
+static void check_subgroups(WGPUAdapter adapter, WGPUDevice device) {
+    WGPUBool native = p_wgpuAdapterHasFeature(adapter, (WGPUFeatureName)WGPUNativeFeature_Subgroup);
+    WGPUBool standard = p_wgpuAdapterHasFeature(adapter, WGPUFeatureName_Subgroups);
+    check(!standard || native, standard ? "the adapter reports WGPUFeatureName_Subgroups" : "the adapter has no WGPUFeatureName_Subgroups");
+    if (!standard) {
+        p_wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+        p_wgpuShaderModuleRelease(wgsl_module(device, "enable subgroups;\n"));
+        check(pop_scope(device) == WGPUErrorType_Validation, "`enable subgroups;` without the feature -> a Validation error");
+        return;
+    }
+    WGPUDevice with = request_device_with_feature(adapter, WGPUFeatureName_Subgroups);
+    uint32_t subgroups = 0;
+    int ok = with && compute_subgroups(with, &subgroups);
+    char line[96];
+    snprintf(line, sizeof line, "`enable subgroups;`: ids, election, sums and shuffles agree (8 x 8, %u subgroups)", (unsigned)subgroups);
+    check(ok, line);
+    if (with) p_wgpuDeviceRelease(with);
+}
+
+static int g_lost_calls, g_lost_with_device;
+static WGPUDeviceLostReason g_lost_reason;
+static void on_device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, WGPUStringView message, void *u1, void *u2) {
+    (void)message; (void)u1; (void)u2;
+    g_lost_calls++; g_lost_with_device = *device != NULL; g_lost_reason = reason;
+}
+static void on_nothing(WGPUDevice const *device, WGPUErrorType type, WGPUStringView message, void *u1, void *u2) {
+    (void)device; (void)type; (void)message; (void)u1; (void)u2;
+}
+static void check_device_loss(WGPUInstance instance, WGPUAdapter adapter) {
+    WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
+    dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+    dd.deviceLostCallbackInfo.callback = on_device_lost;
+    for (int destroy = 1; destroy >= 0; destroy--) {
+        WGPUDevice doomed = NULL;
+        WGPURequestDeviceCallbackInfo cb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+        cb.mode = WGPUCallbackMode_AllowSpontaneous;
+        cb.callback = on_device;
+        cb.userdata1 = &doomed;
+        p_wgpuAdapterRequestDevice(adapter, &dd, cb);
+        g_lost_calls = 0; g_lost_reason = (WGPUDeviceLostReason)0;
+        int early = 0;
+        WGPUMapAsyncStatus pending = (WGPUMapAsyncStatus)0;
+        WGPUBuffer buffer = NULL;
+        WGPURenderBundleEncoder encoder = NULL;
+        uint64_t listener = 0;
+        if (doomed) {
+            WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+            bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+            bd.size = 16;
+            buffer = p_wgpuDeviceCreateBuffer(doomed, &bd);
+            WGPUBufferMapCallbackInfo map = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+            map.mode = WGPUCallbackMode_AllowSpontaneous;
+            map.callback = on_map;
+            map.userdata1 = &pending;
+            p_wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, 16, map);
+            WGPUTextureFormat format = WGPUTextureFormat_RGBA8Unorm;
+            WGPURenderBundleEncoderDescriptor rbd = WGPU_RENDER_BUNDLE_ENCODER_DESCRIPTOR_INIT;
+            rbd.colorFormatCount = 1;
+            rbd.colorFormats = &format;
+            rbd.sampleCount = 1;
+            encoder = p_wgpuDeviceCreateRenderBundleEncoder(doomed, &rbd);
+            WGPUCodebrixFaultCallbacks fc;
+            memset(&fc, 0, sizeof fc);
+            fc.uncapturedErrorCallbackInfo.callback = on_nothing;
+            listener = p_wgpuCodebrixDeviceAddFaultListener(doomed, &fc);
+        }
+        if (doomed && destroy) {
+            p_wgpuDeviceDestroy(doomed);
+            p_wgpuDevicePoll(doomed, 1, NULL);
+            p_wgpuInstanceProcessEvents(instance);
+            early = g_lost_calls == 1 && g_lost_with_device;
+        }
+        if (doomed) p_wgpuDeviceRelease(doomed);
+        if (destroy) check(early && g_lost_calls == 1 && g_lost_reason == WGPUDeviceLostReason_Destroyed, "a destroyed device: the device-lost callback once, Destroyed");
+        else check(g_lost_calls == 1 && !g_lost_with_device && g_lost_reason == WGPUDeviceLostReason_Destroyed, "a released device: the device-lost callback once, Destroyed, no device");
+        check(pending == WGPUMapAsyncStatus_Aborted, destroy ? "a map pending at wgpuDeviceDestroy -> Aborted" : "a map pending at the last wgpuDeviceRelease -> Aborted");
+        WGPURenderBundle late = encoder ? p_wgpuRenderBundleEncoderFinish(encoder, NULL) : NULL;
+        WGPUStatus removed = p_wgpuCodebrixDeviceRemoveFaultListener(NULL, listener);
+        if (!destroy) {
+            check(late != NULL, "finishing a render bundle after the last wgpuDeviceRelease -> an invalid bundle, process alive");
+            check(listener != 0 && removed == WGPUStatus_Success, "RemoveFaultListener(NULL device) after the last wgpuDeviceRelease -> Success");
+        }
+        if (late) p_wgpuRenderBundleRelease(late);
+        if (encoder) p_wgpuRenderBundleEncoderRelease(encoder);
+        if (buffer) p_wgpuBufferRelease(buffer);
+    }
+}
+
 /* The wrap test common to every backend: a texture wrapped around `wrapped`'s native object is
    cleared to a NEW colour, and the ORIGINAL texture must then read back that colour. */
 static void check_wrapped_texture(WGPUDevice device, WGPUTexture original, WGPUTexture wrapped, const char *what) {
@@ -578,10 +880,11 @@ int main(int argc, char **argv) {
 #define LOAD(n, t) p_##n = (t)lib_sym(#n); if (!p_##n) { printf("FAIL: %s not exported\n", #n); return 1; }
     FUNCS(LOAD)
     check(1, "every entry point this test uses resolves");
+    p_wgpuSetLogCallback(on_log, NULL);
 
     if (argc > 2) {
         FILE *f = fopen(argv[2], "r");
-        int total = 0, missing = 0;
+        int total = 0, missing = 0, wrong_address = 0;
         int ord_wait_any = -1, ord_create_buffer = -1, ord_d3d12_info = -1, ord_create_cache = -1, ord_release_cache = -1;
         int ord_metal_queue = -1;
         char name[256];
@@ -598,13 +901,16 @@ int main(int argc, char **argv) {
             if (!strcmp(name, "wgpuQueueGetNativeMetalCommandQueue")) ord_metal_queue = total;
             total++;
             if (!lib_sym(name)) { missing++; printf("  not exported: %s\n", name); }
+            if ((void *)(uintptr_t)p_wgpuGetProcAddress(sv(name)) != lib_sym(name)) wrong_address++;
         }
         fclose(f);
         snprintf(line, sizeof line, "all %d symbols of %s resolve by name (%d missing)", total, argv[2], missing);
         check(missing == 0 && total > 0, line);
+        snprintf(line, sizeof line, "wgpuGetProcAddress gives the loader's address of every symbol (%d differ), NULL for an unknown one", wrong_address);
+        check(wrong_address == 0 && p_wgpuGetProcAddress(sv("wgpuNoSuchFunction")) == NULL, line);
         /* The export list is in function-table order, so its line index is the ordinal. */
-        check(ord_wait_any >= 0 && p_wgpuCodebrixGetProcStatus((uint32_t)ord_wait_any) == WGPUCodebrixProcStatus_AbortsUnimplemented,
-              "GetProcStatus(wgpuInstanceWaitAny) == AbortsUnimplemented");
+        check(ord_wait_any >= 0 && p_wgpuCodebrixGetProcStatus((uint32_t)ord_wait_any) == WGPUCodebrixProcStatus_Unsupported,
+              "GetProcStatus(wgpuInstanceWaitAny) == Unsupported");
         check(ord_create_buffer >= 0 && p_wgpuCodebrixGetProcStatus((uint32_t)ord_create_buffer) == WGPUCodebrixProcStatus_Implemented,
               "GetProcStatus(wgpuDeviceCreateBuffer) == Implemented");
 #if defined(_WIN32)
@@ -679,6 +985,29 @@ int main(int argc, char **argv) {
     WGPUInstance instance = p_wgpuCreateInstance(NULL);
     check(instance != NULL, "wgpuCreateInstance");
     if (!instance) goto done;
+    {
+        WGPUInstanceLimits limits = WGPU_INSTANCE_LIMITS_INIT;
+        limits.timedWaitAnyMaxCount = 1;
+        WGPUInstanceDescriptor id = WGPU_INSTANCE_DESCRIPTOR_INIT;
+        id.requiredLimits = &limits;
+        check(p_wgpuCreateInstance(&id) == NULL, "wgpuCreateInstance with timed waits -> NULL");
+        WGPUSupportedInstanceFeatures features = WGPU_SUPPORTED_INSTANCE_FEATURES_INIT;
+        p_wgpuGetInstanceFeatures(&features);
+        int ok = features.featureCount > 0 && !p_wgpuHasInstanceFeature(WGPUInstanceFeatureName_TimedWaitAny);
+        for (size_t i = 0; i < features.featureCount; i++) ok = ok && p_wgpuHasInstanceFeature(features.features[i]);
+        p_wgpuSupportedInstanceFeaturesFreeMembers(features);
+        check(ok, "the instance features: listed and confirmed, without TimedWaitAny");
+        WGPUSupportedWGSLLanguageFeatures wgsl = WGPU_SUPPORTED_WGSL_LANGUAGE_FEATURES_INIT;
+        p_wgpuInstanceGetWGSLLanguageFeatures(instance, &wgsl);
+        ok = wgsl.featureCount > 0;
+        for (size_t i = 0; i < wgsl.featureCount; i++) ok = ok && p_wgpuInstanceHasWGSLLanguageFeature(instance, wgsl.features[i]);
+        p_wgpuSupportedWGSLLanguageFeaturesFreeMembers(wgsl);
+        check(ok, "the WGSL language features: listed and confirmed");
+        WGPUFutureWaitInfo wait = WGPU_FUTURE_WAIT_INFO_INIT;
+        check(p_wgpuInstanceWaitAny(instance, 1, &wait, 0) == WGPUWaitStatus_Error, "wgpuInstanceWaitAny -> Error (no futures)");
+        WGPUSurfaceDescriptor surface = WGPU_SURFACE_DESCRIPTOR_INIT;
+        check(p_wgpuInstanceCreateSurface(instance, &surface) == NULL, "wgpuInstanceCreateSurface without a window -> NULL");
+    }
     size_t adapter_count = p_wgpuInstanceEnumerateAdapters(instance, NULL, NULL);
     printf("  wgpuInstanceEnumerateAdapters: %zu adapter(s)\n", adapter_count);
     if (adapter_count) {
@@ -718,6 +1047,9 @@ int main(int argc, char **argv) {
     check(compute_doubling(device), "compute pass doubles 256 u32 (readback exact)");
     check(whole_map_size_map(device), "wgpuBufferMapAsync(offset 8, WGPU_WHOLE_MAP_SIZE) maps to the end (readback exact)");
     check(foreign_index_poll(adapter, device), "wgpuDevicePoll with another device's submission index -> false, Validation scope, process alive");
+    check_former_aborts(adapter, device, &adapter_info);
+    check_subgroups(adapter, device);
+    check_device_loss(instance, adapter);
 
     WGPUTextureDescriptor td = rt_descriptor();
     WGPUTexture texture = p_wgpuDeviceCreateTexture(device, &td);

@@ -1,0 +1,452 @@
+CodeBrix patch 0027 - the device-lost callback runs once, for every loss (wgpu-native/src/lib.rs)
+
+WHAT: a device's loss comes from wgpu-core's own mechanism, device_set_device_lost_closure, registered where the
+device handle is made (wgpuAdapterRequestDevice and the adopt functions), and reaches the device-lost callback
+exactly once: reason Destroyed after wgpuDeviceDestroy, when the queue is empty and the device is polled; Destroyed
+with a null device when the last reference is released, which now destroys the device (webgpu.h, "Releasing a Device
+object"); Unknown, with the driver's reason, for a real loss; CallbackCancelled when the last reference of the
+instance goes first (webgpu.h, "Callback Statuses"). It ran only for an error that is a bare DeviceError::Lost,
+every time one occurred, with the reason Destroyed whatever had happened, and never for wgpuDeviceDestroy.
+wgpu-core finds a real loss with its locks held, so the closure only notes it; the callback runs with nothing
+locked at the end of the function that found the loss. After it the uncaptured-error callback does not run any more
+(webgpu.h: its userdata may be gone): later errors of the device go to error scopes and the log. The default handler
+logs a Destroyed at level Info: it is the application's own doing.
+WHY: without it an application cannot notice a lost GPU and rebuild what it had there.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) does not register the closure.
+CodeBrix's own change. codebrix-wgpu/bridge/bridge.rs reads DeviceLoss for the fault-listener fan-out.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -202,12 +202,18 @@ pub struct WGPUDeviceImpl {
+     error_sink: ErrorSink,
+     // CodeBrix (patches/0020): for wgpuDeviceGetAdapterInfo.
+     adapter_info: wgt::AdapterInfo,
++    // CodeBrix (patches/0027)
++    loss: Arc<DeviceLoss>,
+ }
+ impl Drop for WGPUDeviceImpl {
+     fn drop(&mut self) {
+         if !thread::panicking() {
+             let context = &self.context;
+ 
++            // CodeBrix (patches/0027): releasing the last reference destroys the device and reports
++            // its loss, with a null device (webgpu.h, "Releasing a Device object").
++            context.device_destroy(self.id);
++
+             // pre v27 this would wait for 60 seconds instead of waiting indefinitely
+             match context.device_poll(self.id, wgt::PollType::wait_indefinitely()) {
+                 Ok(_) => (),
+@@ -215,6 +221,11 @@ impl Drop for WGPUDeviceImpl {
+                 Err(err) => log::error!("wgpuDeviceRelease: {}", format_error(&err)),
+             }
+ 
++            // The poll has made the loss known, unless its wait failed. Nothing is reported twice.
++            self.loss
++                .lost(native::WGPUDeviceLostReason_Destroyed, String::new());
++            self.loss.report_as(std::ptr::null());
++
+             context.device_drop(self.id);
+         }
+     }
+@@ -223,6 +234,17 @@ impl Drop for WGPUDeviceImpl {
+ pub struct WGPUInstanceImpl {
+     context: Arc<Context>,
+ }
++// CodeBrix (patches/0027): webgpu.h: the last external reference of the instance cancels the
++// callbacks that are still open; the device-lost callbacks are this engine's only ones.
++impl Drop for WGPUInstanceImpl {
++    fn drop(&mut self) {
++        if !thread::panicking() {
++            for loss in device_losses(&self.context) {
++                loss.cancel();
++            }
++        }
++    }
++}
+ 
+ pub struct WGPUPipelineLayoutImpl {
+     context: Arc<Context>,
+@@ -469,12 +491,17 @@ const DEFAULT_UNCAPTURED_ERROR_HANDLER: UncapturedErrorCallback = UncapturedErro
+ 
+ unsafe extern "C" fn default_device_lost_handler(
+     _device: *const native::WGPUDevice,
+-    _reason: native::WGPUDeviceLostReason,
++    reason: native::WGPUDeviceLostReason,
+     message: native::WGPUStringView,
+     _userdata1: *mut ::std::os::raw::c_void,
+     _userdata2: *mut ::std::os::raw::c_void,
+ ) {
+     let message = string_view_into_str(message).unwrap_or("");
++    // CodeBrix (patches/0027): destroying or releasing a device is the application's own act.
++    if reason == native::WGPUDeviceLostReason_Destroyed {
++        log::info!("wgpu device destroyed (the device has no device-lost callback):\n{message}");
++        return;
++    }
+     // CodeBrix (patches/0016): logged (wgpuSetLogCallback), it ended the process.
+     log::error!("wgpu device lost (the device has no device-lost callback):\n{message}");
+ }
+@@ -534,6 +561,189 @@ pub enum ErrorFilter {
+     Internal,
+ }
+ 
++// CodeBrix (patches/0027): the loss of one device, reported to its device-lost callback exactly once.
++// wgpu-core tells it through device_set_device_lost_closure, called once per device: when a destroyed
++// device's queue is empty, or where a real loss is found. The latter is inside wgpu-core, with locks
++// held, so lost() only notes the loss; report() makes the callback, with nothing locked, at the end of
++// the function that found it (handle_error, report_losses) or when the device is released.
++struct DeviceLoss {
++    device: Weak<WGPUDeviceImpl>,
++    state: Mutex<DeviceLossState>,
++}
++struct DeviceLossState {
++    handler: DeviceLostCallback,
++    // A loss that is not reported yet.
++    noted: Option<(native::WGPUDeviceLostReason, String)>,
++    reported: bool,
++    // The handler is the fault-listener fan-out of codebrix-wgpu (bridge.rs), which keeps the
++    // application's own callbacks and must hear everything.
++    hooked: bool,
++}
++
++// How many losses are noted and not reported: report_losses is called every frame.
++static NOTED_LOSSES: atomic::AtomicUsize = atomic::AtomicUsize::new(0);
++// Every living device's loss, with the address of its wgpu-core global.
++static DEVICE_LOSSES: Mutex<Vec<(usize, Weak<DeviceLoss>)>> = Mutex::new(Vec::new());
++
++impl DeviceLoss {
++    fn new(
++        context: &Arc<Context>,
++        device_id: id::DeviceId,
++        device: Weak<WGPUDeviceImpl>,
++        handler: DeviceLostCallback,
++    ) -> Arc<DeviceLoss> {
++        let loss = Arc::new(DeviceLoss {
++            device,
++            state: Mutex::new(DeviceLossState {
++                handler,
++                noted: None,
++                reported: false,
++                hooked: false,
++            }),
++        });
++        let noted = loss.clone();
++        context.device_set_device_lost_closure(
++            device_id,
++            Box::new(move |reason, message| {
++                let reason = match reason {
++                    wgt::DeviceLostReason::Unknown => native::WGPUDeviceLostReason_Unknown,
++                    wgt::DeviceLostReason::Destroyed => native::WGPUDeviceLostReason_Destroyed,
++                };
++                noted.lost(reason, message);
++            }),
++        );
++        let mut losses = DEVICE_LOSSES.lock();
++        losses.retain(|(_, loss)| loss.strong_count() > 0);
++        losses.push((Arc::as_ptr(context) as usize, Arc::downgrade(&loss)));
++        loss
++    }
++
++    fn lost(&self, reason: native::WGPUDeviceLostReason, message: String) {
++        let mut state = self.state.lock();
++        if !state.reported && state.noted.is_none() {
++            state.noted = Some((reason, message));
++            NOTED_LOSSES.fetch_add(1, atomic::Ordering::SeqCst);
++        }
++    }
++
++    fn report(&self) {
++        if self.state.lock().noted.is_none() {
++            return;
++        }
++        // A device whose last reference is going reports from its release.
++        if let Some(device) = self.device.upgrade() {
++            self.report_as(Arc::as_ptr(&device));
++        }
++    }
++
++    fn report_as(&self, device: native::WGPUDevice) {
++        let (callback, userdata, reason, message) = {
++            let mut state = self.state.lock();
++            let Some((reason, message)) = state.noted.take() else {
++                return;
++            };
++            NOTED_LOSSES.fetch_sub(1, atomic::Ordering::SeqCst);
++            state.reported = true;
++            let userdata = &state.handler.userdata;
++            let userdata = (userdata.get_1(), userdata.get_2());
++            (state.handler.callback, userdata, reason, message)
++        };
++        let message = match message.as_str() {
++            "" => "The device was destroyed.",
++            message => message,
++        };
++        if let Some(callback) = callback {
++            unsafe {
++                callback(
++                    &device,
++                    reason,
++                    str_into_string_view(message),
++                    userdata.0,
++                    userdata.1,
++                )
++            };
++        }
++    }
++
++    // The instance is gone: the application's callback runs for the last time. The default handler
++    // stays, it has a real loss to log.
++    fn cancel(&self) {
++        self.report();
++        let Some(device) = self.device.upgrade() else {
++            return;
++        };
++        let (callback, userdata) = {
++            let mut state = self.state.lock();
++            let default = default_device_lost_handler as *const () as usize;
++            let callback = state.handler.callback;
++            if state.reported || callback.map(|f| f as usize) == Some(default) {
++                return;
++            }
++            if !state.hooked {
++                state.handler.callback = None;
++            }
++            let userdata = &state.handler.userdata;
++            (callback, (userdata.get_1(), userdata.get_2()))
++        };
++        if let Some(callback) = callback {
++            unsafe {
++                callback(
++                    &Arc::as_ptr(&device),
++                    native::WGPUDeviceLostReason_CallbackCancelled,
++                    str_into_string_view("The instance was released."),
++                    userdata.0,
++                    userdata.1,
++                )
++            };
++        }
++    }
++}
++
++fn device_losses(context: &Arc<Context>) -> Vec<Arc<DeviceLoss>> {
++    let context = Arc::as_ptr(context) as usize;
++    let losses = DEVICE_LOSSES.lock();
++    let of_context = losses.iter().filter(|(c, _)| *c == context);
++    of_context.filter_map(|(_, loss)| loss.upgrade()).collect()
++}
++
++// Reports the noted losses of an instance's devices. Called with nothing locked.
++fn report_losses(context: &Arc<Context>) {
++    if NOTED_LOSSES.load(atomic::Ordering::SeqCst) > 0 {
++        for loss in device_losses(context) {
++            loss.report();
++        }
++    }
++}
++
++// CodeBrix (patches/0027): the device handle of wgpuAdapterRequestDevice and of the adopt functions.
++fn new_device(
++    context: &Arc<Context>,
++    adapter_id: id::AdapterId,
++    device_id: id::DeviceId,
++    queue_id: id::QueueId,
++    device_lost_handler: DeviceLostCallback,
++    error_callback: Option<UncapturedErrorCallback>,
++) -> native::WGPUDevice {
++    Arc::into_raw(Arc::new_cyclic(|device| {
++        let loss = DeviceLoss::new(context, device_id, device.clone(), device_lost_handler);
++        let mut error_sink = ErrorSinkRaw::new(loss.clone(), device.clone());
++        if let Some(error_callback) = error_callback {
++            error_sink.uncaptured_handler = error_callback;
++        }
++        WGPUDeviceImpl {
++            context: context.clone(),
++            id: device_id,
++            queue: Arc::new(QueueId {
++                context: context.clone(),
++                id: queue_id,
++            }),
++            error_sink: Arc::new(Mutex::new(error_sink)),
++            adapter_info: context.adapter_get_info(adapter_id),
++            loss,
++        }
++    }))
++}
++
+ type ErrorSink = Arc<Mutex<ErrorSinkRaw>>;
+ 
+ struct ErrorScope {
+@@ -544,38 +754,26 @@ struct ErrorScope {
+ struct ErrorSinkRaw {
+     scopes: Vec<ErrorScope>,
+     uncaptured_handler: UncapturedErrorCallback,
+-    device_lost_handler: DeviceLostCallback,
++    loss: Arc<DeviceLoss>,
+     device: Weak<WGPUDeviceImpl>,
+ }
+ 
+ impl ErrorSinkRaw {
+-    fn new(device_lost_handler: DeviceLostCallback, device: Weak<WGPUDeviceImpl>) -> ErrorSinkRaw {
++    fn new(loss: Arc<DeviceLoss>, device: Weak<WGPUDeviceImpl>) -> ErrorSinkRaw {
+         ErrorSinkRaw {
+             scopes: Vec::new(),
+             uncaptured_handler: DEFAULT_UNCAPTURED_ERROR_HANDLER,
+-            device_lost_handler,
++            loss,
+             device,
+         }
+     }
+ 
+     fn handle_error(&mut self, err: crate::Error) {
+         let (typ, filter) = match err {
+-            crate::Error::DeviceLost { .. } => {
+-                // handle device lost error early
+-                if let Some(callback) = self.device_lost_handler.callback {
+-                    let userdata = &self.device_lost_handler.userdata;
+-                    let msg = err.to_string();
+-                    let device = self.device.as_ptr();
+-                    unsafe {
+-                        callback(
+-                            &device,
+-                            native::WGPUDeviceLostReason_Destroyed,
+-                            str_into_string_view(&msg),
+-                            userdata.get_1(),
+-                            userdata.get_2(),
+-                        );
+-                    };
+-                }
++            crate::Error::DeviceLost { ref source } => {
++                // CodeBrix (patches/0027): not an error to report: the device-lost callback runs once
++                // per device (DeviceLoss); it ran here, for every such error.
++                log::warn!("an operation failed, its device is lost: {source}");
+                 return;
+             }
+             crate::Error::OutOfMemory { .. } => (
+@@ -604,6 +802,15 @@ impl ErrorSinkRaw {
+                 }
+             }
+             None => {
++                // CodeBrix (patches/0027): webgpu.h: the uncaptured-error callback does not run after
++                // the device-lost callback, whose application may have freed its userdata. The
++                // fault-listener fan-out decides that for itself.
++                let loss = self.loss.state.lock();
++                if loss.reported && !loss.hooked {
++                    log::warn!("an error of a lost device: {err}");
++                    return;
++                }
++                drop(loss);
+                 if let Some(callback) = self.uncaptured_handler.callback {
+                     let userdata = &self.uncaptured_handler.userdata;
+                     let msg = err.to_string();
+@@ -715,11 +922,23 @@ fn webgpu_error_type_of(e: &(dyn error::Error + 'static)) -> Option<wgt::error::
+     None
+ }
+ 
++// CodeBrix (patches/0027): the error, then the loss of the device if the failed call found one.
+ fn handle_error(
+     sink_mutex: &Mutex<ErrorSinkRaw>,
+     source: impl error::Error + Send + Sync + 'static,
+     label: Label<'_>,
+     fn_ident: &'static str,
++) {
++    let loss = sink_mutex.lock().loss.clone();
++    dispatch_error(sink_mutex, source, label, fn_ident);
++    loss.report();
++}
++
++fn dispatch_error(
++    sink_mutex: &Mutex<ErrorSinkRaw>,
++    source: impl error::Error + Send + Sync + 'static,
++    label: Label<'_>,
++    fn_ident: &'static str,
+ ) {
+     let error = wgc::error::ContextError {
+         fn_ident,
+@@ -1172,24 +1391,14 @@ pub unsafe extern "C" fn wgpuAdapterRequestDevice(
+     let result = context.adapter_request_device(adapter_id, &desc, None, None);
+     match result {
+         Ok((device_id, queue_id)) => {
+-            let device_impl = Arc::new_cyclic(|device| {
+-                let mut error_sink = ErrorSinkRaw::new(device_lost_handler, device.clone());
+-                if let Some(error_callback) = error_callback {
+-                    error_sink.uncaptured_handler = error_callback;
+-                }
+-                let error_sink = Arc::new(Mutex::new(error_sink));
+-                WGPUDeviceImpl {
+-                    context: context.clone(),
+-                    id: device_id,
+-                    queue: Arc::new(QueueId {
+-                        context: context.clone(),
+-                        id: queue_id,
+-                    }),
+-                    error_sink: error_sink.clone(),
+-                    adapter_info: context.adapter_get_info(adapter_id),
+-                }
+-            });
+-            let device = Arc::into_raw(device_impl);
++            let device = new_device(
++                context,
++                adapter_id,
++                device_id,
++                queue_id,
++                device_lost_handler,
++                error_callback,
++            );
+ 
+             callback(
+                 native::WGPURequestDeviceStatus_Success,
+@@ -3379,6 +3588,7 @@ pub unsafe extern "C" fn wgpuInstanceProcessEvents(instance: native::WGPUInstanc
+             log::error!("wgpuInstanceProcessEvents: {}", format_error(&cause));
+         }
+     }
++    report_losses(context);
+ }
+ 
+ #[no_mangle]
+@@ -3624,6 +3834,7 @@ pub unsafe extern "C" fn wgpuQueueSubmit(
+         // CodeBrix (patches/0024): the device's error path; it ended the process.
+         handle_error(error_sink, cause.1, None, "wgpuQueueSubmit");
+     }
++    report_losses(context);
+ }
+ 
+ #[no_mangle]
+@@ -5066,7 +5277,7 @@ pub unsafe extern "C" fn wgpuQueueSubmitForIndex(
+         })
+         .collect::<SmallVec<[_; 4]>>();
+ 
+-    match context.queue_submit(queue_id, &command_buffers) {
++    let submission_index = match context.queue_submit(queue_id, &command_buffers) {
+         Ok(submission_index) => submission_index,
+         // CodeBrix (patches/0024): the device's error path; it ended the process. The index is the
+         // one the submission would have had, as Rust wgpu returns it: waiting for it fails until a
+@@ -5075,7 +5286,9 @@ pub unsafe extern "C" fn wgpuQueueSubmitForIndex(
+             handle_error(error_sink, cause, None, "wgpuQueueSubmitForIndex");
+             submission_index
+         }
+-    }
++    };
++    report_losses(context);
++    submission_index
+ }
+ 
+ // FIXME: rework this function to match how wgpu v27 handles polling devices
+@@ -5103,7 +5316,7 @@ pub unsafe extern "C" fn wgpuDevicePoll(
+         false => wgt::PollType::Poll,
+     };
+ 
+-    match context.device_poll(device_id, maintain) {
++    let queue_empty = match context.device_poll(device_id, maintain) {
+         Ok(wgt::PollStatus::QueueEmpty) => true as native::WGPUBool,
+         Ok(_) => false as native::WGPUBool,
+         // CodeBrix (patches/0007): a failed wait returns false instead of aborting the process.
+@@ -5115,7 +5328,9 @@ pub unsafe extern "C" fn wgpuDevicePoll(
+             handle_error(error_sink, cause, None, "wgpuDevicePoll");
+             false as native::WGPUBool
+         }
+-    }
++    };
++    report_losses(context);
++    queue_empty
+ }
+ 
+ // FIXME: wgpu has generic shader passthrough now, we should be doing something similar

@@ -1,0 +1,30 @@
+CodeBrix patch 0018 - wgpuQuerySetDestroy does not free twice (wgpu-native/src/lib.rs)
+
+WHAT: wgpuQuerySetDestroy leaves the set alone; its memory is freed when the last reference is released.
+It dropped the wgpu-core id, which wgpuQuerySetRelease then dropped again ("Cannot remove a vacant
+resource", a process abort), as did any use of the set between the two calls.
+WHY: destroy followed by release is the normal end of a WebGPU object. wgpu-core has no early destroy for
+query sets (Rust wgpu's QuerySet has none either), so a use after the destroy is not reported as an error.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -3173,13 +3173,10 @@ pub unsafe extern "C" fn wgpuPipelineLayoutRelease(pipeline_layout: native::WGPU
+ 
+ #[no_mangle]
+ pub unsafe extern "C" fn wgpuQuerySetDestroy(query_set: native::WGPUQuerySet) {
+-    let (query_set_id, context) = {
+-        let query_set = query_set.as_ref().expect("query set");
+-        (query_set.id, &query_set.context)
+-    };
+-
+-    // FIXME: we shouldn't be using drop to implement this!
+-    context.query_set_drop(query_set_id);
++    // CodeBrix (patches/0018): wgpu-core cannot destroy a query set early, only drop its id. That
++    // was done here and once more by the last release, which ended the process, as did every use of
++    // the set in between. The set's memory is freed when its last reference is released.
++    assert!(!query_set.is_null(), "invalid query set");
+ }
+ 
+ #[no_mangle]

@@ -27,10 +27,12 @@ public class WaterShadersTests : IClassFixture<GraphicsGpuFixture>
         {
             surface.Should().Contain("fn vs_main(").And.Contain("fn fs_main(").And.Contain("fn fs_masked(");
             Regex.Matches(surface, @"@group\(3\) @binding\(0\) var sun_map:").Count.Should().Be(1);
+
+            // Both forms sample an array, never a plain 2D depth texture (the shader's sun map says why).
+            surface.Should().Contain("var sun_map: texture_depth_2d_array;").And.NotContain("texture_depth_2d;");
+            surface.Should().Contain("textureSampleCompareLevel(sun_map, shadow_sampler, uv, layer, depth)");
         }
 
-        WaterShaders.Surface.Should().Contain("var sun_map: texture_depth_2d;");
-        WaterShaders.SurfaceCascaded.Should().Contain("var sun_map: texture_depth_2d_array;");
         foreach (string entry in new[] { "fn vs_main(", "fn fs_single(", "fn fs_multi(" }) WaterShaders.Capture.Should().Contain(entry);
     }
 

@@ -10,8 +10,9 @@ namespace CodeBrix.WebGpu.Graphics;
 /// <summary>Mapping, destruction and native-interop members of <see cref="GpuBuffer" />.</summary>
 public sealed unsafe partial class GpuBuffer
 {
+    // Held while a completed map takes its range from the engine, and while the handle is taken away.
+    private readonly object mapping = new object();
     private int mapState = (int)BufferMapState.Unmapped;
-    private byte* mappedPointer;
     private ulong mappedOffset;
     private ulong mappedSize;
     private MapMode mappedMode;
@@ -46,7 +47,7 @@ public sealed unsafe partial class GpuBuffer
     /// <param name="size">The byte size (multiple of 4); 0 maps to the end of the buffer.</param>
     /// <exception cref="InvalidOperationException">The buffer is already mapped or pending, or lacks the map usage.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The range is misaligned or does not fit.</exception>
-    /// <exception cref="GraphicsException">The map failed (the message says why).</exception>
+    /// <exception cref="GraphicsException">The map failed, or the device was lost while the call waited (the message says why); the buffer is unmapped.</exception>
     public void Map(MapMode mode, ulong offset = 0, ulong size = 0)
     {
         size = PrepareMap(mode, offset, size);
@@ -66,7 +67,7 @@ public sealed unsafe partial class GpuBuffer
     /// <param name="mode">Read or write.</param>
     /// <param name="offset">The byte offset (multiple of 8).</param>
     /// <param name="size">The byte size (multiple of 4); 0 maps to the end of the buffer.</param>
-    /// <returns>The task (faulted with a <see cref="GraphicsException" /> when the map fails).</returns>
+    /// <returns>The task (faulted with a <see cref="GraphicsException" /> when the map fails or the device is lost before it completes; the buffer is then unmapped).</returns>
     public Task MapAsync(MapMode mode, ulong offset = 0, ulong size = 0)
     {
         size = PrepareMap(mode, offset, size);
@@ -81,11 +82,17 @@ public sealed unsafe partial class GpuBuffer
     /// The mapped bytes of a range inside the mapped range, as a span over native memory - valid until
     /// <see cref="Unmap" />. Write through it for a write mapping; treat it as read-only for a read mapping.
     /// </summary>
+    /// <remarks>
+    /// The span is over memory of the device: once the device is lost or destroyed and polled (any call that waits for
+    /// the GPU polls), a span handed out before must not be touched any more, which can end the process. Ask for a new
+    /// one after every such call: a lost device then gives an exception.
+    /// </remarks>
     /// <param name="byteOffset">The offset from the start of the BUFFER (inside the mapped range).</param>
     /// <param name="byteCount">The byte count; -1 for the rest of the mapped range.</param>
     /// <returns>The span.</returns>
     /// <exception cref="InvalidOperationException">The buffer is not mapped.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The range is outside the mapped range.</exception>
+    /// <exception cref="GraphicsException">The mapped memory is gone: the device was lost. (<see cref="Unmap" /> still resets the state.)</exception>
     public Span<byte> GetMappedRange(ulong byteOffset, int byteCount = -1)
     {
         ThrowIfDisposed();
@@ -95,7 +102,11 @@ public sealed unsafe partial class GpuBuffer
         ulong count = byteCount < 0 ? available : (ulong)byteCount;
         if (count > available) throw new ArgumentOutOfRangeException(nameof(byteCount), byteCount + " bytes at offset " + byteOffset + " overrun the mapped range " + mappedOffset + " + " + mappedSize + ".");
         if (count > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(byteCount), "A span holds at most " + int.MaxValue + " bytes; map or request a smaller range.");
-        return new Span<byte>(mappedPointer + (byteOffset - mappedOffset), (int)count);
+
+        // Asked for every time: the engine frees the memory of a lost device, so a pointer kept from the map can be dead.
+        byte* mapped = MappedBytes(mappedMode, mappedOffset, mappedSize);
+        if (mapped == null) throw GpuRequests.NoMappedMemory(Context, "The buffer" + LabelSuffix);
+        return new Span<byte>(mapped + (byteOffset - mappedOffset), (int)count);
     }
 
     /// <summary>The whole mapped range as a span of structs, valid until <see cref="Unmap" />.</summary>
@@ -153,7 +164,6 @@ public sealed unsafe partial class GpuBuffer
     {
         ThrowIfDisposed();
         if (MapState != BufferMapState.Mapped) return;
-        mappedPointer = null;
         mappedSize = 0;
         Volatile.Write(ref mapState, (int)BufferMapState.Unmapped);
         Native.WebGpu.BufferUnmap(Handle);
@@ -162,26 +172,19 @@ public sealed unsafe partial class GpuBuffer
     /// <summary>
     /// Frees the buffer's GPU memory now - even when other holders of the native buffer still reference it - and
     /// disposes this object. Work already submitted finishes first; never submit commands recorded with the buffer
-    /// afterwards (the native engine ends the process on a submission that uses a destroyed buffer).
+    /// afterwards (a submission that uses a destroyed buffer is a validation error and does not run).
     /// </summary>
     public void Destroy()
     {
         if (IsDisposed) return;
-        mappedPointer = null;
         Volatile.Write(ref mapState, (int)BufferMapState.Unmapped);
         Native.WebGpu.BufferDestroy(Handle);
         Dispose();
     }
 
     /// <summary>Marks a buffer created with <c>mappedAtCreation</c> as mapped for writing over its whole size.</summary>
-    internal void MarkMappedAtCreation()
-    {
-        mappedPointer = (byte*)Native.WebGpu.BufferGetMappedRange(Handle, 0, (nuint)Size);
-        mappedOffset = 0;
-        mappedSize = Size;
-        mappedMode = MapMode.Write;
-        Volatile.Write(ref mapState, (int)BufferMapState.Mapped);
-    }
+    /// <exception cref="GraphicsException">The engine has no mapped memory for it (the device is lost).</exception>
+    internal void MarkMappedAtCreation() => CompleteMap(MapMode.Write, 0, Size);
 
     /// <summary>Throws when the buffer is mapped or a map is pending (queue writes and GPU use need it unmapped).</summary>
     internal void ThrowIfMapped()
@@ -210,14 +213,33 @@ public sealed unsafe partial class GpuBuffer
         return size;
     }
 
+    // The map callback said Success. Throws, with the buffer unmapped, when there is no memory behind it: the device was
+    // lost, or this object was disposed on another thread, before the callback ran.
     private void CompleteMap(MapMode mode, ulong offset, ulong size)
     {
-        mappedPointer = mode == MapMode.Read
-            ? (byte*)Native.WebGpu.BufferGetConstMappedRange(Handle, (nuint)offset, (nuint)size)
-            : (byte*)Native.WebGpu.BufferGetMappedRange(Handle, (nuint)offset, (nuint)size);
-        mappedOffset = offset;
-        mappedSize = size;
-        mappedMode = mode;
-        Volatile.Write(ref mapState, (int)BufferMapState.Mapped);
+        lock (mapping)
+        {
+            if (Handle.IsNull)
+            {
+                Volatile.Write(ref mapState, (int)BufferMapState.Unmapped);
+                throw new GraphicsException("The buffer" + LabelSuffix + " was disposed before its map completed.");
+            }
+
+            if (MappedBytes(mode, offset, size) == null)
+            {
+                Volatile.Write(ref mapState, (int)BufferMapState.Unmapped);
+                Native.WebGpu.BufferUnmap(Handle);
+                throw GpuRequests.NoMappedMemory(Context, "The buffer" + LabelSuffix);
+            }
+
+            mappedOffset = offset;
+            mappedSize = size;
+            mappedMode = mode;
+            Volatile.Write(ref mapState, (int)BufferMapState.Mapped);
+        }
     }
+
+    private byte* MappedBytes(MapMode mode, ulong offset, ulong size) => mode == MapMode.Read
+        ? (byte*)Native.WebGpu.BufferGetConstMappedRange(Handle, (nuint)offset, (nuint)size)
+        : (byte*)Native.WebGpu.BufferGetMappedRange(Handle, (nuint)offset, (nuint)size);
 }

@@ -14,7 +14,7 @@ public sealed unsafe partial class GraphicsContext
     /// <summary>
     /// True when the context adopted a native device the application created
     /// (<see cref="AdoptVulkanDevice" />, <see cref="AdoptMetalDevice" />). Such a device has no uncaptured-error
-    /// handler of this library: object creation is still checked, but an uncaptured error ends the process.
+    /// handler of this library: object creation is still checked, but the engine only logs an uncaptured error.
     /// </summary>
     public bool IsAdopted { get; private set; }
 

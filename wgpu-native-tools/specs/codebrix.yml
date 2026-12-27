@@ -707,8 +707,8 @@ structs:
         type: callback.uncaptured_error
       - name: device_lost_callback_info
         doc: |
-          Called when the device's own device-lost callback is called, AFTER it, and once when
-          @ref wgpuCodebrixDevicePoll first observes the device lost.
+          Called once when the device is lost or destroyed, AFTER the device's own device-lost callback;
+          a listener added later is called when @ref wgpuCodebrixDevicePoll observes the device lost.
         type: callback.device_lost
 
   - name: codebrix_pipeline_cache_descriptor
@@ -847,7 +847,9 @@ functions:
 
   - name: codebrix_texture_get_vulkan_info
     doc: |
-      Fills @ref WGPUCodebrixVulkanTextureInfo for a texture on the Vulkan backend.
+      Fills @ref WGPUCodebrixVulkanTextureInfo for a texture on the Vulkan backend. From this call on the
+      image and its memory survive a loss or destruction of the device: they are freed by the texture's last
+      release (or by `wgpuTextureDestroy`), as while the device lives.
     returns:
       doc: |
         `WGPUStatus_Success` or `WGPUStatus_Error`.
@@ -1165,7 +1167,7 @@ functions:
       with `PollType::Wait { submission_index, timeout }` or `PollType::Poll`). Callbacks of finished
       work (buffer maps, submitted-work-done) run during the call, whatever the result. Every failure
       comes back as a @ref WGPUCodebrixPollResult; nothing is reported through the device's error
-      callbacks (a fault listener's device-lost callback runs once when the device is first seen lost).
+      callbacks except a loss of the device, which runs its device-lost callback as everywhere.
     returns:
       doc: |
         `WGPUStatus_Success` when `result` is `QueueEmpty`, `WaitSucceeded` or `Poll`; `WGPUStatus_Error`
@@ -1232,8 +1234,8 @@ functions:
       callbacks run AFTER the device's own uncaptured-error / device-lost callbacks, which keep working
       unchanged - a listener never replaces or silences them. When the device has wgpu's DEFAULT
       uncaptured-error handler (no `uncapturedErrorCallbackInfo.callback` at creation, or an adopted
-      device), that handler ends the process, so listeners run just BEFORE it instead (they see the fault,
-      the process still ends). The listener lives until removed or until the device's last handle and
+      device), which only writes the fault to the engine's log, listeners run just BEFORE it instead. The errors
+      of a lost device go to the listeners alone, or to the log when there is none. The listener lives until removed or until the device's last handle and
       every object created from it are released.
     returns:
       doc: |
@@ -1254,16 +1256,16 @@ functions:
   - name: codebrix_device_remove_fault_listener
     doc: |
       Removes a fault listener. When it returns, the listener's callbacks are not running and will not
-      be called again.
+      be called again. Safe after the last release of the device, and while another thread makes it.
     returns:
       doc: |
-        `WGPUStatus_Success`, or `WGPUStatus_Error` when the device has no listener with that id (or when
+        `WGPUStatus_Success`, or `WGPUStatus_Error` when there is no listener with that id any more (or when
         called from inside a fault callback).
       type: enum.status
     args:
       - name: device
         doc: |
-          The device the listener was added to.
+          The device the listener was added to, or NULL. It is only compared, so it may be released already.
         type: object.device
       - name: listener_id
         doc: |

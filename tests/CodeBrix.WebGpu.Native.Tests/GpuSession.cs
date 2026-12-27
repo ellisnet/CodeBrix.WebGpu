@@ -18,7 +18,7 @@ public sealed unsafe class GpuSession : IDisposable
     private readonly CallbackState* state;
     private GCHandle self;
 
-    private GpuSession(InstanceBackend backends, FeatureName[] requiredFeatures = null)
+    private GpuSession(InstanceBackend backends, FeatureName[] requiredFeatures = null, string dxcPath = null)
     {
         CodeBrixWebGpuNative.EnsureLoaded();
         state = (CallbackState*)NativeMemory.AllocZeroed((nuint)sizeof(CallbackState));
@@ -26,6 +26,13 @@ public sealed unsafe class GpuSession : IDisposable
 
         InstanceExtras extras = new InstanceExtras { Backends = backends };
         extras.Chain.SType = InstanceExtras.StructType;
+        using WgpuUtf8String dxc = new WgpuUtf8String(dxcPath ?? string.Empty);
+        if (dxcPath != null)
+        {
+            extras.Dx12ShaderCompiler = Dx12Compiler.Dxc;
+            extras.DxcPath = dxc.View;
+        }
+
         InstanceDescriptor descriptor = new InstanceDescriptor { NextInChain = &extras.Chain };
         Instance = WebGpu.CreateInstance(&descriptor);
         if (Instance.IsNull)
@@ -126,6 +133,16 @@ public sealed unsafe class GpuSession : IDisposable
     /// <param name="requiredFeatures">The features the device must enable.</param>
     /// <returns>The session (check <see cref="SkipReason" />).</returns>
     public static GpuSession CreateWithFeatures(params FeatureName[] requiredFeatures) => new GpuSession(PlatformBackend, requiredFeatures);
+
+    /// <summary>
+    /// Creates a Direct3D 12 session that compiles its shaders with the given DirectX shader compiler, which subgroup
+    /// operations and 16-bit floats need there.
+    /// </summary>
+    /// <param name="dxcPath">The path of <c>dxcompiler.dll</c>.</param>
+    /// <param name="requiredFeatures">The features the device must enable.</param>
+    /// <returns>The session (check <see cref="SkipReason" />).</returns>
+    public static GpuSession CreateForDirect3D12(string dxcPath, params FeatureName[] requiredFeatures)
+        => new GpuSession(InstanceBackend.DX12, requiredFeatures, dxcPath);
 
     /// <summary>Empties <see cref="UncapturedErrors" />.</summary>
     public void ClearUncapturedErrors()

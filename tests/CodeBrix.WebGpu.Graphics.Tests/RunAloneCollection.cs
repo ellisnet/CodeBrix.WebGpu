@@ -15,6 +15,8 @@ namespace CodeBrix.WebGpu.Graphics.Tests;
 /// garbage collection in between, never when the tests run alone - and such a test fails without a real allocation.
 /// Running alone makes that rare but not impossible on a busy machine, so these tests also measure through
 /// <see cref="ZeroAllocation" /> (several independent measurements, the smallest must be zero).</item>
+/// <item>Tests that bound how long a call takes (<see cref="FrameTimerTests" />): beside other tests a call also waits for
+/// their work on the GPU and the processor.</item>
 /// </list>
 /// </summary>
 [CollectionDefinition(nameof(RunAloneCollection), DisableParallelization = true)]

@@ -1,0 +1,513 @@
+CodeBrix patch 0028 - a surface that fails does not end the process (wgpu-native/src/lib.rs, conv.rs)
+
+WHAT: wgpuInstanceCreateSurface returns NULL and logs when the window's handles are missing, do not belong together
+or are refused by the driver, and when the descriptor chains no window this platform has. wgpuSurfaceConfigure
+reports a refused configuration (size, format, present mode, alpha mode, usage, a device of another instance)
+through the device's error path; as webgpu.h says, the surface is unconfigured then. A configuration without a
+device logs. wgpuSurfaceGetCurrentTexture answers every failure (not configured, the last texture still held, a lost
+device) with WGPUSurfaceGetCurrentTextureStatus_Error, no texture and a log message. wgpuSurfaceGetCapabilities
+returns WGPUStatus_Error for an adapter of another instance. All of these aborted the process.
+Configuring, unconfiguring or releasing a surface destroys its current texture (webgpu.h), whether the application
+has released it or not. A swapchain that went while one of its textures lived was a panic in wgpu-hal, and a texture
+released after its surface a panic in wgpu-core. "Presented" is a flag of each texture for that; it was one flag
+shared by a surface and all its textures, so that a late release could discard the next frame's texture. After a
+device loss in the middle of a frame the surface can be configured with a new device.
+WHY: windows come and go (on Android with every rotation and every trip to the background), so all of these are
+ordinary mistakes or races there.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/conv.rs
++++ b/wgpu-native/src/conv.rs
+@@ -1894,102 +1894,119 @@ pub unsafe fn map_surface(
+     _metal: Option<&native::WGPUSurfaceSourceMetalLayer>,
+     android: Option<&native::WGPUSurfaceSourceAndroidNativeWindow>,
+     _swap_chain_panel: Option<&native::WGPUSurfaceSourceSwapChainPanel>,
+-) -> CreateSurfaceParams {
++) -> Result<CreateSurfaceParams, &'static str> {
++    // CodeBrix (patches/0028): a missing handle is an error (undefined behaviour before), and so is a
++    // descriptor without a source this platform knows (it ended the process).
+     if let Some(win) = win {
+         let display_handle = raw_window_handle::WindowsDisplayHandle::new();
+-        let mut window_handle =
+-            raw_window_handle::Win32WindowHandle::new(NonZeroIsize::new_unchecked(win.hwnd as _));
++        let mut window_handle = raw_window_handle::Win32WindowHandle::new(
++            NonZeroIsize::new(win.hwnd as _).ok_or("the hwnd is NULL")?,
++        );
+         window_handle.hinstance = NonZeroIsize::new(win.hinstance as _);
+ 
+-        return CreateSurfaceParams::Raw((
++        return Ok(CreateSurfaceParams::Raw((
+             raw_window_handle::RawDisplayHandle::Windows(display_handle),
+             raw_window_handle::RawWindowHandle::Win32(window_handle),
+-        ));
++        )));
+     }
+ 
+     if let Some(xcb) = xcb {
+-        let connection = NonNull::<std::ffi::c_void>::new_unchecked(xcb.connection);
++        let connection = NonNull::new(xcb.connection).ok_or("the XCB connection is NULL")?;
+         let display_handle = raw_window_handle::XcbDisplayHandle::new(Some(connection), 0);
+-        let window_handle =
+-            raw_window_handle::XcbWindowHandle::new(NonZeroU32::new_unchecked(xcb.window));
++        let window_handle = raw_window_handle::XcbWindowHandle::new(
++            NonZeroU32::new(xcb.window).ok_or("the XCB window is 0")?,
++        );
+ 
+-        return CreateSurfaceParams::Raw((
++        return Ok(CreateSurfaceParams::Raw((
+             raw_window_handle::RawDisplayHandle::Xcb(display_handle),
+             raw_window_handle::RawWindowHandle::Xcb(window_handle),
+-        ));
++        )));
+     }
+ 
+     if let Some(xlib) = xlib {
+-        let display = NonNull::<std::ffi::c_void>::new_unchecked(xlib.display);
++        let display = NonNull::new(xlib.display).ok_or("the Xlib display is NULL")?;
++        if xlib.window == 0 {
++            return Err("the Xlib window is 0");
++        }
+         let display_handle = raw_window_handle::XlibDisplayHandle::new(Some(display), 0);
+         let window_handle = raw_window_handle::XlibWindowHandle::new(xlib.window as _);
+ 
+-        return CreateSurfaceParams::Raw((
++        return Ok(CreateSurfaceParams::Raw((
+             raw_window_handle::RawDisplayHandle::Xlib(display_handle),
+             raw_window_handle::RawWindowHandle::Xlib(window_handle),
+-        ));
++        )));
+     }
+ 
+     if let Some(wl) = wl {
+-        let display = NonNull::<std::ffi::c_void>::new_unchecked(wl.display);
+-        let surface = NonNull::<std::ffi::c_void>::new_unchecked(wl.surface);
++        let display = NonNull::new(wl.display).ok_or("the Wayland display is NULL")?;
++        let surface = NonNull::new(wl.surface).ok_or("the Wayland surface is NULL")?;
+         let display_handle = raw_window_handle::WaylandDisplayHandle::new(display);
+         let window_handle = raw_window_handle::WaylandWindowHandle::new(surface);
+ 
+-        return CreateSurfaceParams::Raw((
++        return Ok(CreateSurfaceParams::Raw((
+             raw_window_handle::RawDisplayHandle::Wayland(display_handle),
+             raw_window_handle::RawWindowHandle::Wayland(window_handle),
+-        ));
++        )));
+     }
+ 
+     #[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "metal"))]
+     if let Some(metal) = _metal {
+-        return CreateSurfaceParams::Metal(metal.layer);
++        if metal.layer.is_null() {
++            return Err("the Metal layer is NULL");
++        }
++        return Ok(CreateSurfaceParams::Metal(metal.layer));
+     }
+ 
+     if let Some(android) = android {
+         let display_handle = raw_window_handle::AndroidDisplayHandle::new();
+-        let window_handle =
+-            raw_window_handle::AndroidNdkWindowHandle::new(NonNull::new_unchecked(android.window));
++        let window_handle = raw_window_handle::AndroidNdkWindowHandle::new(
++            NonNull::new(android.window).ok_or("the ANativeWindow is NULL")?,
++        );
+ 
+-        return CreateSurfaceParams::Raw((
++        return Ok(CreateSurfaceParams::Raw((
+             raw_window_handle::RawDisplayHandle::Android(display_handle),
+             raw_window_handle::RawWindowHandle::AndroidNdk(window_handle),
+-        ));
++        )));
+     }
+ 
+     #[cfg(all(target_os = "windows", feature = "dx12"))]
+     if let Some(swap_chain_panel) = _swap_chain_panel {
+-        return CreateSurfaceParams::SwapChainPanel(swap_chain_panel.panelNative);
++        if swap_chain_panel.panelNative.is_null() {
++            return Err("the swap chain panel is NULL");
++        }
++        return Ok(CreateSurfaceParams::SwapChainPanel(
++            swap_chain_panel.panelNative,
++        ));
+     }
+ 
+-    panic!("Error: Unsupported Surface");
++    Err("the descriptor chains no window this platform supports")
+ }
+ 
+ #[inline]
+ pub fn map_surface_configuration(
+     config: &native::WGPUSurfaceConfiguration,
+     extras: Option<&native::WGPUSurfaceConfigurationExtras>,
+-) -> wgt::SurfaceConfiguration<Vec<wgt::TextureFormat>> {
+-    wgt::SurfaceConfiguration {
++) -> Result<wgt::SurfaceConfiguration<Vec<wgt::TextureFormat>>, &'static str> {
++    // CodeBrix (patches/0028): a wrong format or alpha mode is an error, it ended the process.
++    use crate::codebrix_bridge::texture_format;
++    Ok(wgt::SurfaceConfiguration {
+         usage: map_texture_usage_flags(config.usage as native::WGPUTextureUsage),
+-        format: map_texture_format(config.format)
+-            .expect("invalid format for surface configuration"),
++        format: texture_format(config.format).ok_or("the format is not a texture format")?,
+         width: config.width,
+         height: config.height,
+         present_mode: map_present_mode(config.presentMode).unwrap_or(wgt::PresentMode::Fifo),
+         alpha_mode: map_composite_alpha_mode(config.alphaMode)
+-            .expect("invalid alpha mode for surface configuration"),
++            .map_err(|_| "the alpha mode is not a composite alpha mode")?,
+         view_formats: make_slice(config.viewFormats, config.viewFormatCount)
+             .iter()
+-            .map(|f| map_texture_format(*f).expect("invalid view format for surface configuration"))
+-            .collect(),
++            .map(|f| texture_format(*f).ok_or("a view format is not a texture format"))
++            .collect::<Result<_, _>>()?,
+         desired_maximum_frame_latency: match extras {
+             Some(extras) => extras.desiredMaximumFrameLatency,
+             // Default is 2, https://github.com/gfx-rs/wgpu/blob/7b4cbc26192d6d56a31f8e67769e656a6627b222/wgpu/src/api/surface.rs#L87
+             None => 2,
+         },
+-    }
++    })
+ }
+ 
+ pub fn map_backend_type(backend: wgt::Backend) -> native::WGPUBackendType {
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -397,12 +397,25 @@ pub struct WGPUSurfaceImpl {
+     context: Arc<Context>,
+     id: id::SurfaceId,
+     data: Mutex<Option<SurfaceData>>,
+-    // Shared bool between Texture & Surface to track surface_present calls
+-    has_surface_presented: Arc<atomic::AtomicBool>,
++    // CodeBrix (patches/0028): the texture of the last wgpuSurfaceGetCurrentTexture. It was a bool
++    // shared by the surface and all its textures.
++    current_texture: Mutex<Weak<WGPUTextureImpl>>,
++}
++impl WGPUSurfaceImpl {
++    // CodeBrix (patches/0028): the current texture is destroyed when the surface is configured,
++    // unconfigured or released (webgpu.h), whether the application still holds it or not: wgpu-hal
++    // ends the process when a swapchain goes while one of its textures lives.
++    fn destroy_current_texture(&self) {
++        let texture = mem::take(&mut *self.current_texture.lock());
++        if let Some(texture) = texture.upgrade() {
++            texture.discard_from_surface("the surface is configured or released");
++        }
++    }
+ }
+ impl Drop for WGPUSurfaceImpl {
+     fn drop(&mut self) {
+         if !thread::panicking() {
++            self.destroy_current_texture();
+             self.context.surface_drop(self.id);
+         }
+     }
+@@ -424,23 +437,34 @@ pub struct WGPUTextureImpl {
+     error_sink: ErrorSink,
+     data: TextureData,
+     surface_id: Option<id::SurfaceId>,
+-    // Shared bool between Texture & Surface to track surface_present calls
+-    has_surface_presented: Arc<atomic::AtomicBool>,
++    // A surface's texture that was presented, or destroyed by its surface.
++    has_surface_presented: atomic::AtomicBool,
++}
++impl WGPUTextureImpl {
++    // CodeBrix (patches/0028): gives a surface's texture that was not presented back, once.
++    fn discard_from_surface(&self, why: &str) {
++        let Some(surface_id) = self.surface_id else {
++            return;
++        };
++        if !self
++            .has_surface_presented
++            .swap(true, atomic::Ordering::SeqCst)
++        {
++            if let Err(cause) = self.context.surface_texture_discard(surface_id) {
++                // CodeBrix (patches/0016): logged, it ended the process. A lost device refuses to
++                // discard: what the texture holds of the swapchain must go all the same.
++                log::warn!("discarding a surface texture ({why}): {}", format_error(&cause));
++                self.context.texture_destroy(self.id);
++            }
++        }
++    }
+ }
+ impl Drop for WGPUTextureImpl {
+     fn drop(&mut self) {
+         if thread::panicking() {
+             return;
+         }
+-        if let Some(surface_id) = self.surface_id {
+-            if !self.has_surface_presented.load(atomic::Ordering::SeqCst) {
+-                match self.context.surface_texture_discard(surface_id) {
+-                    Ok(_) => (),
+-                    // CodeBrix (patches/0016): logged, it ended the process.
+-                    Err(cause) => log::error!("wgpuTextureRelease: {}", format_error(&cause)),
+-                }
+-            }
+-        }
++        self.discard_from_surface("the texture is released");
+         self.context.texture_drop(self.id);
+     }
+ }
+@@ -866,6 +890,16 @@ fn handle_error_fatal(
+     panic!("Error in {operation}: {f}", f = format_error(&cause));
+ }
+ 
++// CodeBrix (patches/0028): a validation error that is found here, not in wgpu-core.
++#[derive(Debug)]
++struct InvalidArgument(&'static str);
++impl error::Error for InvalidArgument {}
++impl Display for InvalidArgument {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str(self.0)
++    }
++}
++
+ // CodeBrix (patches/0003): wgpu-core's own WebGpuError classification of one level of an error
+ // chain, for the wgpu-core error types that can classify as Internal or OutOfMemory. The source()
+ // walk in handle_error cannot see those cases by itself: an internal error is a variant of the
+@@ -3260,7 +3294,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateTexture(
+         id: texture_id,
+         error_sink: error_sink.clone(),
+         surface_id: None,
+-        has_surface_presented: Arc::default(),
++        has_surface_presented: atomic::AtomicBool::default(),
+         data: TextureData {
+             usage: descriptor.usage,
+             dimension: descriptor.dimension,
+@@ -3543,26 +3577,28 @@ pub unsafe extern "C" fn wgpuInstanceCreateSurface(
+             WGPUSType_SurfaceSourceSwapChainPanel => native::WGPUSurfaceSourceSwapChainPanel)
+     );
+ 
+-    let surface_id = match create_surface_params {
+-        CreateSurfaceParams::Raw((rdh, rwh)) => {
+-            match context.instance_create_surface(Some(rdh), rwh, None) {
+-                Ok(surface_id) => surface_id,
+-                Err(cause) => handle_error_fatal(cause, "wgpuInstanceCreateSurface"),
+-            }
++    // CodeBrix (patches/0028): a surface that cannot be created is NULL and a log message; it ended
++    // the process. An instance has no error path to report it on.
++    let created = match create_surface_params {
++        Err(message) => {
++            log::error!("wgpuInstanceCreateSurface: {message}");
++            return std::ptr::null();
+         }
+-        #[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "metal"))]
+-        CreateSurfaceParams::Metal(layer) => {
+-            match context.instance_create_surface_metal(layer, None) {
+-                Ok(surface_id) => surface_id,
+-                Err(cause) => handle_error_fatal(cause, "wgpuInstanceCreateSurface"),
+-            }
++        Ok(CreateSurfaceParams::Raw((rdh, rwh))) => {
++            context.instance_create_surface(Some(rdh), rwh, None)
+         }
++        #[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "metal"))]
++        Ok(CreateSurfaceParams::Metal(layer)) => context.instance_create_surface_metal(layer, None),
+         #[cfg(all(target_os = "windows", feature = "dx12"))]
+-        CreateSurfaceParams::SwapChainPanel(panel) => {
+-            match context.instance_create_surface_from_swap_chain_panel(panel, None) {
+-                Ok(surface_id) => surface_id,
+-                Err(cause) => handle_error_fatal(cause, "wgpuInstanceCreateSurface"),
+-            }
++        Ok(CreateSurfaceParams::SwapChainPanel(panel)) => {
++            context.instance_create_surface_from_swap_chain_panel(panel, None)
++        }
++    };
++    let surface_id = match created {
++        Ok(surface_id) => surface_id,
++        Err(cause) => {
++            log::error!("wgpuInstanceCreateSurface: {}", format_error(&cause));
++            return std::ptr::null();
+         }
+     };
+ 
+@@ -3570,7 +3606,7 @@ pub unsafe extern "C" fn wgpuInstanceCreateSurface(
+         context: context.clone(),
+         id: surface_id,
+         data: Mutex::default(),
+-        has_surface_presented: Arc::default(),
++        current_texture: Mutex::default(),
+     }))
+ }
+ 
+@@ -4841,19 +4877,44 @@ pub unsafe extern "C" fn wgpuSurfaceConfigure(
+ ) {
+     let surface = surface.as_ref().expect("invalid surface");
+     let config = config.expect("invalid config");
+-    let device = config
+-        .device
+-        .as_ref()
+-        .expect("invalid device for surface configuration");
++
++    // CodeBrix (patches/0028): as webgpu.h says: the surface is unconfigured first and stays so when
++    // the configuration is refused, which is an error of the device; it ended the process.
++    drop(surface.data.lock().take());
++    surface.destroy_current_texture();
++    let Some(device) = config.device.as_ref() else {
++        log::error!("wgpuSurfaceConfigure: the configuration has no device");
++        return;
++    };
+     let context = &device.context;
++    let refuse = |message| {
++        handle_error(
++            &device.error_sink,
++            InvalidArgument(message),
++            None,
++            "wgpuSurfaceConfigure",
++        )
++    };
++    if !Arc::ptr_eq(context, &surface.context) {
++        return refuse("the surface and the device belong to different instances");
++    }
+ 
+-    let surface_config = follow_chain!(map_surface_configuration(
++    let surface_config = match follow_chain!(map_surface_configuration(
+         (config),
+         WGPUSType_SurfaceConfigurationExtras => native::WGPUSurfaceConfigurationExtras
+-    ));
++    )) {
++        Ok(surface_config) => surface_config,
++        Err(message) => return refuse(message),
++    };
+ 
+-    match context.surface_configure(surface.id, device.id, &surface_config) {
+-        Some(cause) => handle_error_fatal(cause, "wgpuSurfaceConfigure"),
++    let mut refused = context.surface_configure(surface.id, device.id, &surface_config);
++    if let Some(wgc::present::ConfigureSurfaceError::PreviousOutputExists) = refused {
++        // The frame of a device that is lost since, which wgpu-core would not discard above (it is
++        // destroyed) and has dropped now.
++        refused = context.surface_configure(surface.id, device.id, &surface_config);
++    }
++    match refused {
++        Some(cause) => handle_error(&device.error_sink, cause, None, "wgpuSurfaceConfigure"),
+         None => {
+             let mut surface_data_guard = surface.data.lock();
+             *surface_data_guard = Some(SurfaceData {
+@@ -4871,11 +4932,9 @@ pub unsafe extern "C" fn wgpuSurfaceConfigure(
+                     sample_count: 1,
+                 },
+             });
+-            surface
+-                .has_surface_presented
+-                .store(false, atomic::Ordering::SeqCst);
+         }
+     };
++    report_losses(context);
+ }
+ 
+ #[no_mangle]
+@@ -4888,8 +4947,14 @@ pub unsafe extern "C" fn wgpuSurfaceGetCapabilities(
+         let adapter = adapter.as_ref().expect("invalid adapter");
+         (adapter.id, &adapter.context)
+     };
+-    let surface_id = surface.as_ref().expect("invalid surface").id;
++    let surface = surface.as_ref().expect("invalid surface");
++    let surface_id = surface.id;
+     let capabilities = capabilities.expect("invalid return pointer \"capabilities\"");
++    // CodeBrix (patches/0028): it ended the process.
++    if !Arc::ptr_eq(context, &surface.context) {
++        log::error!("wgpuSurfaceGetCapabilities: the surface and the adapter belong to different instances");
++        return native::WGPUStatus_Error;
++    }
+ 
+     let caps = match context.surface_get_capabilities(surface_id, adapter_id) {
+         Ok(caps) => caps,
+@@ -4968,20 +5033,24 @@ pub unsafe extern "C" fn wgpuSurfaceGetCurrentTexture(
+     let context = &surface.context;
+     let surface_texture = surface_texture.expect("invalid return pointer \"surface_texture\"");
+ 
++    // CodeBrix (patches/0028): every failure is this status, no texture and a log message, as webgpu.h
++    // says; it ended the process.
++    surface_texture.texture = std::ptr::null_mut();
++    surface_texture.status = native::WGPUSurfaceGetCurrentTextureStatus_Error;
++
+     let surface_data_guard = surface.data.lock();
+-    let surface_data = match surface_data_guard.as_ref() {
+-        Some(surface_data) => surface_data,
+-        None => handle_error_fatal(
+-            wgc::present::SurfaceError::NotConfigured,
+-            "wgpuSurfaceGetCurrentTexture",
+-        ),
++    let Some(surface_data) = surface_data_guard.as_ref() else {
++        log::error!("wgpuSurfaceGetCurrentTexture: the surface is not configured");
++        return;
+     };
++    let current = surface.current_texture.lock().upgrade();
++    if current.is_some_and(|t| !t.has_surface_presented.load(atomic::Ordering::SeqCst)) {
++        log::error!("wgpuSurfaceGetCurrentTexture: the last texture is neither presented nor released");
++        return;
++    }
+ 
+     match context.surface_get_current_texture(surface.id, None) {
+         Ok(wgc::present::SurfaceOutput { status, texture }) => {
+-            surface
+-                .has_surface_presented
+-                .store(false, atomic::Ordering::SeqCst);
+             surface_texture.status = match status {
+                 wgt::SurfaceStatus::Good => {
+                     native::WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
+@@ -4999,19 +5068,25 @@ pub unsafe extern "C" fn wgpuSurfaceGetCurrentTexture(
+                 }
+             };
+             surface_texture.texture = match texture {
+-                Some(texture_id) => Arc::into_raw(Arc::new(WGPUTextureImpl {
+-                    context: context.clone(),
+-                    id: texture_id,
+-                    error_sink: surface_data.error_sink.clone(),
+-                    data: surface_data.texture_data,
+-                    surface_id: Some(surface.id),
+-                    has_surface_presented: surface.has_surface_presented.clone(),
+-                })),
++                Some(texture_id) => {
++                    let texture = Arc::new(WGPUTextureImpl {
++                        context: context.clone(),
++                        id: texture_id,
++                        error_sink: surface_data.error_sink.clone(),
++                        data: surface_data.texture_data,
++                        surface_id: Some(surface.id),
++                        has_surface_presented: atomic::AtomicBool::default(),
++                    });
++                    *surface.current_texture.lock() = Arc::downgrade(&texture);
++                    Arc::into_raw(texture)
++                }
+                 None => std::ptr::null_mut(),
+             };
+         }
+-        Err(cause) => handle_error_fatal(cause, "wgpuSurfaceGetCurrentTexture"),
++        Err(cause) => log::error!("wgpuSurfaceGetCurrentTexture: {}", format_error(&cause)),
+     };
++    drop(surface_data_guard);
++    report_losses(context);
+ }
+ 
+ #[no_mangle]
+@@ -5023,13 +5098,16 @@ pub unsafe extern "C" fn wgpuSurfacePresent(surface: native::WGPUSurface) -> nat
+         Ok(status) => status,
+         Err(cause) => {
+             log::warn!("Presentation error: {}", cause);
++            report_losses(context);
+             return native::WGPUStatus_Error;
+         }
+     };
+ 
+-    surface
+-        .has_surface_presented
+-        .store(true, atomic::Ordering::SeqCst);
++    if let Some(texture) = mem::take(&mut *surface.current_texture.lock()).upgrade() {
++        texture
++            .has_surface_presented
++            .store(true, atomic::Ordering::SeqCst);
++    }
+ 
+     native::WGPUStatus_Success
+ }
+@@ -5039,9 +5117,8 @@ pub unsafe extern "C" fn wgpuSurfaceUnconfigure(surface: native::WGPUSurface) {
+     let surface = surface.as_ref().expect("invalid surface");
+     let mut surface_data_guard = surface.data.lock();
+     let _ = surface_data_guard.take(); // drop SurfaceData
+-    surface
+-        .has_surface_presented
+-        .store(false, atomic::Ordering::SeqCst);
++    drop(surface_data_guard);
++    surface.destroy_current_texture();
+ }
+ 
+ #[no_mangle]

@@ -1,0 +1,296 @@
+CodeBrix patch 0022 - wgpuDeviceCreateComputePipelineAsync / wgpuDeviceCreateRenderPipelineAsync
+(wgpu-native/src/lib.rs, unimplemented.rs)
+
+WHAT: both were unimplemented!() (a process abort). They create the pipeline like the synchronous functions,
+whose bodies they share, and call the callback before they return: Success with the pipeline, or
+ValidationError / InternalError with NULL and the message. As WebGPU says, a failure goes to the callback
+alone, not to error scopes or the uncaptured-error callback. The returned future is the null one, as
+everywhere in this engine. The synchronous functions behave as before.
+WHY: callers written for other engines create their pipelines this way. The work is not moved to another
+thread: the call takes as long as the synchronous one.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -753,6 +753,33 @@ fn handle_error(
+     });
+ }
+ 
++// CodeBrix (patches/0022): the status and the message of a failed asynchronous pipeline creation.
++fn async_pipeline_failure(
++    cause: impl error::Error + wgt::error::WebGpuError + Send + Sync + 'static,
++    label: Label<'_>,
++    fn_ident: &'static str,
++) -> (native::WGPUCreatePipelineAsyncStatus, String) {
++    let validation = matches!(
++        cause.webgpu_error_type(),
++        wgt::error::ErrorType::Validation
++    );
++    let message = format_error(&wgc::error::ContextError {
++        fn_ident,
++        source: Box::new(cause),
++        label: label.unwrap_or_default().to_string(),
++    });
++    match validation {
++        true => (
++            native::WGPUCreatePipelineAsyncStatus_ValidationError,
++            message,
++        ),
++        false => (
++            native::WGPUCreatePipelineAsyncStatus_InternalError,
++            message.replacen("Validation Error", "Internal Error", 1),
++        ),
++    }
++}
++
+ // webgpu.h functions
+ 
+ #[no_mangle]
+@@ -2311,16 +2338,16 @@ pub unsafe extern "C" fn wgpuDeviceCreateCommandEncoder(
+     }))
+ }
+ 
+-#[no_mangle]
+-pub unsafe extern "C" fn wgpuDeviceCreateComputePipeline(
+-    device: native::WGPUDevice,
+-    descriptor: Option<&native::WGPUComputePipelineDescriptor>,
+-) -> native::WGPUComputePipeline {
+-    let (device_id, context, error_sink) = {
+-        let device = device.as_ref().expect("invalid device");
+-        (device.id, &device.context, &device.error_sink)
+-    };
+-    let descriptor = descriptor.expect("invalid descriptor");
++// CodeBrix (patches/0022): wgpuDeviceCreateComputePipeline without the error report, which its
++// asynchronous form makes in another way. The handle is valid, the pipeline behind it may not be.
++unsafe fn create_compute_pipeline(
++    device: &WGPUDeviceImpl,
++    descriptor: &native::WGPUComputePipelineDescriptor,
++) -> (
++    native::WGPUComputePipeline,
++    Option<(wgc::pipeline::CreateComputePipelineError, Label<'static>)>,
++) {
++    let (device_id, context, error_sink) = (device.id, &device.context, &device.error_sink);
+ 
+     let desc = wgc::pipeline::ComputePipelineDescriptor {
+         label: string_view_into_label(descriptor.label),
+@@ -2357,8 +2384,8 @@ pub unsafe extern "C" fn wgpuDeviceCreateComputePipeline(
+ 
+     let (compute_pipeline_id, error) =
+         context.device_create_compute_pipeline(device_id, &desc, None);
+-    if let Some(cause) = error {
+-        if let wgc::pipeline::CreateComputePipelineError::Internal(ref error) = cause {
++    if let Some(cause) = &error {
++        if let wgc::pipeline::CreateComputePipelineError::Internal(error) = cause {
+             log::warn!(
+                 "Shader translation error for stage {:?}: {}",
+                 wgt::ShaderStages::COMPUTE,
+@@ -2366,19 +2393,66 @@ pub unsafe extern "C" fn wgpuDeviceCreateComputePipeline(
+             );
+             log::warn!("Please report it to https://github.com/gfx-rs/wgpu");
+         }
++    }
++
++    let pipeline = Arc::into_raw(Arc::new(WGPUComputePipelineImpl {
++        context: context.clone(),
++        id: compute_pipeline_id,
++        error_sink: error_sink.clone(),
++    }));
++    (pipeline, error.map(|cause| (cause, desc.label)))
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn wgpuDeviceCreateComputePipeline(
++    device: native::WGPUDevice,
++    descriptor: Option<&native::WGPUComputePipelineDescriptor>,
++) -> native::WGPUComputePipeline {
++    let device = device.as_ref().expect("invalid device");
++    let descriptor = descriptor.expect("invalid descriptor");
++
++    let (pipeline, error) = create_compute_pipeline(device, descriptor);
++    if let Some((cause, label)) = error {
+         handle_error(
+-            error_sink,
++            &device.error_sink,
+             cause,
+-            desc.label,
++            label,
+             "wgpuDeviceCreateComputePipeline",
+         );
+     }
++    pipeline
++}
+ 
+-    Arc::into_raw(Arc::new(WGPUComputePipelineImpl {
+-        context: context.clone(),
+-        id: compute_pipeline_id,
+-        error_sink: error_sink.clone(),
+-    }))
++// CodeBrix (patches/0022): not implemented upstream. The callback runs before this function returns,
++// as it does for every request this engine answers at once; the error goes to it alone.
++#[no_mangle]
++pub unsafe extern "C" fn wgpuDeviceCreateComputePipelineAsync(
++    device: native::WGPUDevice,
++    descriptor: Option<&native::WGPUComputePipelineDescriptor>,
++    callback_info: native::WGPUCreateComputePipelineAsyncCallbackInfo,
++) -> native::WGPUFuture {
++    let device = device.as_ref().expect("invalid device");
++    let descriptor = descriptor.expect("invalid descriptor");
++    let callback = callback_info.callback.expect("invalid callback");
++
++    let (mut pipeline, error) = create_compute_pipeline(device, descriptor);
++    let (status, message) = match error {
++        None => (native::WGPUCreatePipelineAsyncStatus_Success, String::new()),
++        Some((cause, label)) => {
++            wgpuComputePipelineRelease(pipeline);
++            pipeline = std::ptr::null();
++            async_pipeline_failure(cause, label, "wgpuDeviceCreateComputePipelineAsync")
++        }
++    };
++    callback(
++        status,
++        pipeline,
++        str_into_string_view(&message),
++        callback_info.userdata1,
++        callback_info.userdata2,
++    );
++
++    NULL_FUTURE
+ }
+ 
+ #[no_mangle]
+@@ -2480,16 +2554,16 @@ pub unsafe extern "C" fn wgpuDeviceCreateRenderBundleEncoder(
+     }
+ }
+ 
+-#[no_mangle]
+-pub unsafe extern "C" fn wgpuDeviceCreateRenderPipeline(
+-    device: native::WGPUDevice,
+-    descriptor: Option<&native::WGPURenderPipelineDescriptor>,
+-) -> native::WGPURenderPipeline {
+-    let (device_id, context, error_sink) = {
+-        let device = device.as_ref().expect("invalid device");
+-        (device.id, &device.context, &device.error_sink)
+-    };
+-    let descriptor = descriptor.expect("invalid descriptor");
++// CodeBrix (patches/0022): wgpuDeviceCreateRenderPipeline without the error report, which its
++// asynchronous form makes in another way. The handle is valid, the pipeline behind it may not be.
++unsafe fn create_render_pipeline(
++    device: &WGPUDeviceImpl,
++    descriptor: &native::WGPURenderPipelineDescriptor,
++) -> (
++    native::WGPURenderPipeline,
++    Option<(wgc::pipeline::CreateRenderPipelineError, Label<'static>)>,
++) {
++    let (device_id, context, error_sink) = (device.id, &device.context, &device.error_sink);
+ 
+     let desc = wgc::pipeline::RenderPipelineDescriptor {
+         label: string_view_into_label(descriptor.label),
+@@ -2645,24 +2719,71 @@ pub unsafe extern "C" fn wgpuDeviceCreateRenderPipeline(
+     };
+ 
+     let (render_pipeline_id, error) = context.device_create_render_pipeline(device_id, &desc, None);
+-    if let Some(cause) = error {
+-        if let wgc::pipeline::CreateRenderPipelineError::Internal { stage, ref error } = cause {
++    if let Some(cause) = &error {
++        if let wgc::pipeline::CreateRenderPipelineError::Internal { stage, error } = cause {
+             log::error!("Shader translation error for stage {:?}: {}", stage, error);
+             log::error!("Please report it to https://github.com/gfx-rs/wgpu");
+         }
++    }
++
++    let pipeline = Arc::into_raw(Arc::new(WGPURenderPipelineImpl {
++        context: context.clone(),
++        id: render_pipeline_id,
++        error_sink: error_sink.clone(),
++    }));
++    (pipeline, error.map(|cause| (cause, desc.label)))
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn wgpuDeviceCreateRenderPipeline(
++    device: native::WGPUDevice,
++    descriptor: Option<&native::WGPURenderPipelineDescriptor>,
++) -> native::WGPURenderPipeline {
++    let device = device.as_ref().expect("invalid device");
++    let descriptor = descriptor.expect("invalid descriptor");
++
++    let (pipeline, error) = create_render_pipeline(device, descriptor);
++    if let Some((cause, label)) = error {
+         handle_error(
+-            error_sink,
++            &device.error_sink,
+             cause,
+-            desc.label,
++            label,
+             "wgpuDeviceCreateRenderPipeline",
+         );
+     }
++    pipeline
++}
+ 
+-    Arc::into_raw(Arc::new(WGPURenderPipelineImpl {
+-        context: context.clone(),
+-        id: render_pipeline_id,
+-        error_sink: error_sink.clone(),
+-    }))
++// CodeBrix (patches/0022): not implemented upstream. The callback runs before this function returns,
++// as it does for every request this engine answers at once; the error goes to it alone.
++#[no_mangle]
++pub unsafe extern "C" fn wgpuDeviceCreateRenderPipelineAsync(
++    device: native::WGPUDevice,
++    descriptor: Option<&native::WGPURenderPipelineDescriptor>,
++    callback_info: native::WGPUCreateRenderPipelineAsyncCallbackInfo,
++) -> native::WGPUFuture {
++    let device = device.as_ref().expect("invalid device");
++    let descriptor = descriptor.expect("invalid descriptor");
++    let callback = callback_info.callback.expect("invalid callback");
++
++    let (mut pipeline, error) = create_render_pipeline(device, descriptor);
++    let (status, message) = match error {
++        None => (native::WGPUCreatePipelineAsyncStatus_Success, String::new()),
++        Some((cause, label)) => {
++            wgpuRenderPipelineRelease(pipeline);
++            pipeline = std::ptr::null();
++            async_pipeline_failure(cause, label, "wgpuDeviceCreateRenderPipelineAsync")
++        }
++    };
++    callback(
++        status,
++        pipeline,
++        str_into_string_view(&message),
++        callback_info.userdata1,
++        callback_info.userdata2,
++    );
++
++    NULL_FUTURE
+ }
+ 
+ #[no_mangle]
+--- a/wgpu-native/src/unimplemented.rs
++++ b/wgpu-native/src/unimplemented.rs
+@@ -50,24 +50,6 @@ pub extern "C" fn wgpuComputePipelineSetLabel(
+ ) {
+ }
+ 
+-#[no_mangle]
+-pub extern "C" fn wgpuDeviceCreateComputePipelineAsync(
+-    _device: native::WGPUDevice,
+-    _descriptor: *const native::WGPUComputePipelineDescriptor,
+-    _callback: native::WGPUCreateComputePipelineAsyncCallbackInfo,
+-) -> native::WGPUFuture {
+-    unimplemented!();
+-}
+-
+-#[no_mangle]
+-pub extern "C" fn wgpuDeviceCreateRenderPipelineAsync(
+-    _device: native::WGPUDevice,
+-    _descriptor: *const native::WGPURenderPipelineDescriptor,
+-    _callback: native::WGPUCreateRenderPipelineAsyncCallbackInfo,
+-) -> native::WGPUFuture {
+-    unimplemented!();
+-}
+-
+ #[no_mangle]
+ pub extern "C" fn wgpuDeviceGetLostFuture(_device: native::WGPUDevice) -> native::WGPUFuture {
+     // This engine has no futures: every asynchronous function returns the null future.

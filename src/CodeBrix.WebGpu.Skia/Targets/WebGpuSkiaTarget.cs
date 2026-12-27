@@ -126,7 +126,8 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
     public bool IsInWebGpuPass { get; private set; }
 
     /// <summary>
-    /// The last non-fatal problem reported while transferring pixels (a buffer map that failed) or ending a pass (the
+    /// The last non-fatal problem reported while transferring pixels (a buffer map that failed, a device lost while the
+    /// pixels were read) or ending a pass (the
     /// validation message of a pass whose commands were rejected), or null.
     /// </summary>
     public string LastError { get; private set; }
@@ -358,7 +359,9 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
     /// canvas's current clip still applies, its matrix does not). Skia may then draw on <see cref="Surface" /> until
     /// the next <see cref="BeginWebGpuPass" />. When the recorded commands fail WebGPU validation nothing is
     /// submitted or drawn: the pass is still closed, the target stays usable, and
-    /// <see cref="WebGpuSkiaValidationException" /> carries WebGPU's message.
+    /// <see cref="WebGpuSkiaValidationException" /> carries WebGPU's message. When the pixels of a
+    /// <see cref="WebGpuSkiaTier.Readback" /> target could not be read back (the map failed, or the device was lost),
+    /// nothing is drawn, the surface keeps its pixels and <see cref="LastError" /> says why.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The target has been disposed.</exception>
     /// <exception cref="InvalidOperationException">No pass is open.</exception>
@@ -410,7 +413,10 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
     /// <see cref="BeginReadPixels" /> for a read-back that does not.
     /// </summary>
     /// <param name="destination">At least <see cref="Width" /> x <see cref="Height" /> x 4 bytes.</param>
-    /// <returns>True when the pixels were read; false when the target is unavailable or the map failed (<see cref="LastError" />).</returns>
+    /// <returns>
+    /// True when the pixels were read; false when the target is unavailable, the map failed or the device was lost
+    /// meanwhile (<see cref="LastError" />; <paramref name="destination" /> is then untouched).
+    /// </returns>
     /// <exception cref="ObjectDisposedException">The target has been disposed.</exception>
     /// <exception cref="InvalidOperationException">A pass is open.</exception>
     /// <exception cref="ArgumentException"><paramref name="destination" /> is too small.</exception>
@@ -423,7 +429,7 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
     /// </summary>
     /// <param name="destination">At least <paramref name="destinationRowBytes" /> x (<see cref="Height" /> - 1) + <see cref="Width" /> x 4 bytes.</param>
     /// <param name="destinationRowBytes">The byte distance between destination rows; at least <see cref="Width" /> x 4.</param>
-    /// <returns>True when the pixels were read; false when the target is unavailable or the map failed (<see cref="LastError" />).</returns>
+    /// <returns>As <see cref="ReadPixels(Span{byte})" />.</returns>
     /// <exception cref="ObjectDisposedException">The target has been disposed.</exception>
     /// <exception cref="InvalidOperationException">A pass is open.</exception>
     /// <exception cref="ArgumentException"><paramref name="destination" /> is too small, or the stride is shorter than a row.</exception>
@@ -451,15 +457,10 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
             return false;
         }
 
-        nuint size = (nuint)rowBytes * (nuint)Height;
-        if (!WgpuRequests.MapRead(Device.Device, readbackBuffer, size, out string message))
-        {
-            LastError = "The readback buffer could not be mapped: " + message;
-            return false;
-        }
+        byte* source = MapReadbackBuffer();
+        if (source == null) return false;
 
         ReadbackCount++;
-        byte* source = (byte*)Native.WebGpu.BufferGetConstMappedRange(readbackBuffer, 0, size);
         CopyOutOfMappedRange(source, destination, destinationRowBytes);
         Native.WebGpu.BufferUnmap(readbackBuffer);
         return true;
@@ -517,8 +518,8 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
             IsInWebGpuPass = false;
         }
 
-        GRContext context = Device.GrContext;
-        if (context != null && !context.IsAbandoned && (Tier == WebGpuSkiaTier.ZeroCopy || Tier == WebGpuSkiaTier.GpuCopy))
+        GRContext context = Device.LiveSkiaContext();
+        if (context != null && (Tier == WebGpuSkiaTier.ZeroCopy || Tier == WebGpuSkiaTier.GpuCopy))
         {
             context.Flush();
             context.Submit(true);
@@ -528,7 +529,7 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
         preserveSurface?.Dispose();
         if (ownsSurface) Surface?.Dispose();
         if (ownsSurface && Surface != null) ZeroCopySurfaces.Remove(Surface);
-        if (context != null && !context.IsAbandoned && (sampledImage != null || preserveSurface != null || ownsSurface))
+        if (context != null && (sampledImage != null || preserveSurface != null || ownsSurface))
         {
             context.Flush();
             context.Submit(true);
@@ -734,7 +735,7 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
     // Creates the target's own texture, clears it to transparent (so it is initialized: the WebGPU engine would
     // otherwise zero it on first use and wipe whatever Skia drew first) and leaves it in finalState.
     // The texture and its view are created inside a validation error scope: a format/usage/size the device rejects
-    // gives a non-null but INVALID texture, and submitting the clear below would then end the process.
+    // gives a non-null but INVALID texture, and submitting the clear below would then fail, unseen on an adopted device.
     private bool CreateOwnedTexture(CodebrixTextureState? finalState, out string reason)
     {
         TextureDescriptor descriptor = Descriptor();
@@ -805,8 +806,7 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
         Native.WebGpu.CodebrixCommandEncoderTransitionTexture(target, Texture, CodebrixTextureState.ColorTarget);
     }
 
-    // Finishes the encoder inside a validation error scope and submits it only when WebGPU accepted it (the native
-    // engine ends the process on an invalid submission). Returns null, or WebGPU's message (nothing submitted).
+    // Finishes the encoder inside a validation error scope and submits it only when WebGPU accepted it. Returns null, or WebGPU's message (nothing submitted).
     // Recording errors surface at finish, so one scope around the finish catches every command in the encoder; the
     // scope's pop is the only extra work per frame.
     private string Finish(CommandEncoder current) => Finish(current, false, out _);
@@ -895,6 +895,27 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
         else if (Tier == WebGpuSkiaTier.GpuCopy) Native.WebGpu.CodebrixCommandEncoderTransitionTexture(current, Texture, CodebrixTextureState.ShaderResource);
     }
 
+    // Maps the readback buffer (waiting for the GPU) and returns its bytes. Null, with LastError set and the buffer
+    // unmapped, when that failed.
+    private byte* MapReadbackBuffer()
+    {
+        nuint size = (nuint)rowBytes * (nuint)Height;
+        if (!WgpuRequests.MapRead(Device.Device, readbackBuffer, size, out string message))
+        {
+            LastError = "The readback buffer could not be mapped: " + message;
+            return null;
+        }
+
+        byte* mapped = (byte*)Native.WebGpu.BufferGetConstMappedRange(readbackBuffer, 0, size);
+        if (mapped != null) return mapped;
+        LastError = "The readback buffer: " + NoMappedMemory();
+        Native.WebGpu.BufferUnmap(readbackBuffer);
+        return null;
+    }
+
+    // Why a map that succeeded can leave no memory to read: a lost device frees its buffers, mapped ones included.
+    private string NoMappedMemory() => "it was mapped, but the engine has no mapped memory for it" + (Device.IsLost ? ": the device is lost (" + Device.LostReason + ")." : ".");
+
     // Copies the padded rows of a mapped read-back range into the caller's rows (FastMemory: the copy that is fast
     // even on memory the CPU reads uncached).
     private void CopyOutOfMappedRange(byte* source, Span<byte> destination, int destinationRowBytes)
@@ -933,18 +954,15 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
     // gets a copy).
     private void DrawReadbackOntoCanvas()
     {
-        nuint size = (nuint)rowBytes * (nuint)Height;
-        if (!WgpuRequests.MapRead(Device.Device, readbackBuffer, size, out string message))
-        {
-            LastError = "The readback buffer could not be mapped: " + message;
-            return;
-        }
+        byte* source = MapReadbackBuffer();
+        if (source == null) return;
 
+        nuint size = (nuint)rowBytes * (nuint)Height;
         ReadbackCount++;
         drawPixels ??= GC.AllocateUninitializedArray<byte>((int)size, pinned: true);
         fixed (byte* pixels = drawPixels)
         {
-            FastMemory.Copy(Native.WebGpu.BufferGetConstMappedRange(readbackBuffer, 0, size), pixels, size);
+            FastMemory.Copy(source, pixels, size);
             Native.WebGpu.BufferUnmap(readbackBuffer);
             SKImageInfo info = new SKImageInfo(Width, Height, ColorType, SKAlphaType.Premul);
             using SKImage image = canvasOnly != null ? SKImage.FromPixelCopy(info, (IntPtr)pixels, (int)rowBytes) : SKImage.FromPixels(info, (IntPtr)pixels, (int)rowBytes);
@@ -962,7 +980,8 @@ public sealed unsafe partial class WebGpuSkiaTarget : IDisposable, IWebGpuTextur
         if (error != null) LastError = "The PreserveSurfaceContent state change failed validation: " + error;
         using (SKImage snapshot = Surface.Snapshot())
         {
-            DrawOntoCanvas(preserveSurface.Canvas, snapshot);
+            if (snapshot != null) DrawOntoCanvas(preserveSurface.Canvas, snapshot);
+            else LastError = "The surface's pixels could not be read for PreserveSurfaceContent.";
         }
 
         Device.FlushSkia();

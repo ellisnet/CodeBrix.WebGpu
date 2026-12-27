@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using CodeBrix.WebGpu.Native;
 using SilverAssertions;
 using Xunit;
@@ -124,6 +125,51 @@ public class GpuTimerTests : IClassFixture<FeatureGpuFixture>
 
         //Assert
         ticks.Should().OnlyContain(tick => tick > 0UL);
+    }
+
+    // Resolving a query nothing has written made some GPUs wait until the kernel ended the job, 20 seconds later.
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    public void Slots_that_were_never_written_read_zero_without_a_wait(int capacity, int written)
+    {
+        //Arrange
+        gpu.Require(FeatureName.TimestampQuery);
+        GraphicsContext context = gpu.Context;
+        using GpuTimer timer = context.CreateTimer(capacity);
+        using HeadlessRenderTarget target = context.CreateHeadlessTarget(64, 64, withDepth: false);
+
+        //Act
+        Stopwatch clock = Stopwatch.StartNew();
+        double[] first = MeasureSlots(context, timer, target, written);
+        double[] second = MeasureSlots(context, timer, target, 0);
+
+        //Assert
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        for (int slot = written; slot < capacity; slot++) first[slot].Should().Be(0.0);
+        ulong[] ticks = timer.GetLastTicks();
+        for (int query = 0; query < ticks.Length; query++) (ticks[query] != 0).Should().Be(query < written * 2, "query " + query);
+        second.Should().OnlyContain(milliseconds => milliseconds == 0.0, "no slot was written in the second frame");
+        context.TakeErrors().Should().BeEmpty();
+    }
+
+    private static double[] MeasureSlots(GraphicsContext context, GpuTimer timer, HeadlessRenderTarget target, int slots)
+    {
+        using (GraphicsFrame frame = context.BeginFrame())
+        {
+            for (int slot = 0; slot < slots; slot++)
+            {
+                RenderPassOptions options = new RenderPassOptions { Timestamps = timer.Pass(slot) };
+                using (frame.BeginRenderPass(target.View, Color4.Red, null, in options))
+                {
+                }
+            }
+
+            timer.Resolve(frame);
+            frame.Submit();
+        }
+
+        return timer.ReadMilliseconds();
     }
 
     [Fact]

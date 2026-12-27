@@ -1,0 +1,21 @@
+CodeBrix patch 0025 - WGPUInstanceExtras.budgetForDeviceLoss is used (wgpu-native/src/conv.rs)
+
+WHAT: map_instance_descriptor reads budgetForDeviceLoss for wgpu's memory threshold "for_device_loss". It
+read budgetForDeviceCreation for both thresholds.
+WHY: a budget for resource creation alone also made the device be lost at that threshold, and
+budgetForDeviceLoss had no effect.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/conv.rs
++++ b/wgpu-native/src/conv.rs
+@@ -391,7 +391,8 @@ pub unsafe fn map_instance_descriptor(
+         };
+ 
+         let for_resource_creation = unsafe { extras.budgetForDeviceCreation.as_ref() }.copied();
+-        let for_device_loss = unsafe { extras.budgetForDeviceCreation.as_ref() }.copied();
++        // CodeBrix (patches/0025): budgetForDeviceCreation was read here too.
++        let for_device_loss = unsafe { extras.budgetForDeviceLoss.as_ref() }.copied();
+ 
+         let display = map_native_display_handle(&extras.displayHandle);
+ 

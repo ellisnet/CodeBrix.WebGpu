@@ -300,11 +300,8 @@ public unsafe class WebGpuTests : IClassFixture<GpuFixture>
         WebGpu.BufferRelease(invalid);
     }
 
-    // In this wgpu-native release the device-lost callback is only reached for an error that IS a bare
-    // DeviceError::Lost; using a destroyed device yields a wrapped error, which arrives through the
-    // UNCAPTURED-error callback as a validation error, and DeviceDestroy itself reports nothing. If the lost
-    // count assertion starts failing after a bump, upstream now delivers device loss: update the
-    // AGENT-README pitfall and turn this into a positive device-lost test.
+    // The device-lost callback of a destroyed device runs at the first poll that finds the queue empty (DeviceLossTests).
+    // Until then an operation on it is an uncaptured validation error.
     [Fact]
     public void using_a_destroyed_device_reports_through_the_uncaptured_error_callback()
     {

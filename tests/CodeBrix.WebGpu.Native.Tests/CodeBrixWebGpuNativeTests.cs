@@ -170,9 +170,10 @@ public class CodeBrixWebGpuNativeTests
     public void GetProcStatus_reports_what_the_loaded_library_knows()
     {
         //Assert
-        CodeBrixWebGpuNative.GetProcStatus("wgpuInstanceWaitAny").Should().Be(CodebrixProcStatus.AbortsUnimplemented);
-        CodeBrixWebGpuNative.GetProcStatus("wgpuBufferSetLabel").Should().Be(CodebrixProcStatus.AbortsUnimplemented);
-        CodeBrixWebGpuNative.GetProcStatus("wgpuQueueSubmit").Should().Be(CodebrixProcStatus.AbortsOnError);
+        CodeBrixWebGpuNative.GetProcStatus("wgpuInstanceWaitAny").Should().Be(CodebrixProcStatus.Unsupported);
+        CodeBrixWebGpuNative.GetProcStatus("wgpuBufferSetLabel").Should().Be(CodebrixProcStatus.Unsupported);
+        CodeBrixWebGpuNative.GetProcStatus("wgpuDeviceCreateRenderBundleEncoder").Should().Be(CodebrixProcStatus.Implemented);
+        CodeBrixWebGpuNative.GetProcStatus("wgpuQueueSubmit").Should().Be(CodebrixProcStatus.Implemented);              // patches/0024
         CodeBrixWebGpuNative.GetProcStatus("wgpuDeviceCreateBuffer").Should().Be(CodebrixProcStatus.Implemented);
         CodeBrixWebGpuNative.GetProcStatus("wgpuCodebrixDevicePoll").Should().Be(CodebrixProcStatus.Implemented);
         CodeBrixWebGpuNative.GetProcStatus("wgpuDevicePoll").Should().Be(CodebrixProcStatus.Implemented);              // patches/0007

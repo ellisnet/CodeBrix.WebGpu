@@ -1,0 +1,96 @@
+CodeBrix patch 0030 - an impossible render bundle encoder is a device error (wgpu-native/src/lib.rs)
+
+WHAT: wgpuDeviceCreateRenderBundleEncoder reports too many color formats, a color format that is a depth-stencil one,
+a depth-stencil format that is not, a value that is no texture format and an impossible sample count through the
+device's error path. It returns an encoder all the same, wgpu-core's empty stand-in: recording into it is safe, and
+no pass accepts its bundle. It aborted the process, or accepted the format without a word.
+handle_error_fatal, which this was the last user of, is gone.
+WHY: WebGPU makes every one of these a validation error on the device.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -883,13 +883,6 @@ fn format_error(err: &(impl error::Error + 'static)) -> String {
+     format!("Validation Error\n\nCaused by:\n{}", output)
+ }
+ 
+-fn handle_error_fatal(
+-    cause: impl error::Error + Send + Sync + 'static,
+-    operation: &'static str,
+-) -> ! {
+-    panic!("Error in {operation}: {f}", f = format_error(&cause));
+-}
+-
+ // CodeBrix (patches/0028): a validation error that is found here, not in wgpu-core.
+ #[derive(Debug)]
+ struct InvalidArgument(&'static str);
+@@ -2786,13 +2779,31 @@ pub unsafe extern "C" fn wgpuDeviceCreateRenderBundleEncoder(
+     };
+     let descriptor = descriptor.expect("invalid descriptor");
+ 
++    // CodeBrix (patches/0030): impossible formats and sample counts are an error of the device, and
++    // the encoder an empty one whose bundle no pass accepts; they ended the process.
++    let mut invalid = None;
++    let mut map_format = |format: native::WGPUTextureFormat, depth: bool| {
++        if format == native::WGPUTextureFormat_Undefined {
++            return None;
++        }
++        let mapped = codebrix_bridge::texture_format(format)
++            .filter(|format| format.is_depth_stencil_format() == depth);
++        if mapped.is_none() {
++            invalid = Some(match depth {
++                true => "the depth-stencil format is not one",
++                false => "a color format is not one",
++            });
++        }
++        mapped
++    };
++
+     let desc = wgc::command::RenderBundleEncoderDescriptor {
+         label: string_view_into_label(descriptor.label),
+         color_formats: make_slice(descriptor.colorFormats, descriptor.colorFormatCount)
+             .iter()
+-            .map(|format| conv::map_texture_format(*format))
++            .map(|format| map_format(*format, false))
+             .collect(),
+-        depth_stencil: conv::map_texture_format(descriptor.depthStencilFormat).map(|format| {
++        depth_stencil: map_format(descriptor.depthStencilFormat, true).map(|format| {
+             wgt::RenderBundleDepthStencil {
+                 format,
+                 depth_read_only: descriptor.depthReadOnly != 0,
+@@ -2803,17 +2814,23 @@ pub unsafe extern "C" fn wgpuDeviceCreateRenderBundleEncoder(
+         multiview: None,
+     };
+ 
+-    match wgc::command::RenderBundleEncoder::new(&desc, device_id) {
+-        Ok(encoder) => Arc::into_raw(Arc::new(WGPURenderBundleEncoderImpl {
+-            context: context.clone(),
+-            encoder: Box::into_raw(Box::new(Some(Box::into_raw(Box::new(encoder))))),
+-            error_sink: error_sink.clone(),
+-            resources: Mutex::new(Vec::new()),
+-        })),
+-        Err(cause) => {
+-            handle_error_fatal(cause, "wgpuDeviceCreateRenderBundleEncoder");
+-        }
+-    }
++    const FN: &str = "wgpuDeviceCreateRenderBundleEncoder";
++    let created = wgc::command::RenderBundleEncoder::new(&desc, device_id);
++    let encoder = if let Some(message) = invalid {
++        handle_error(error_sink, InvalidArgument(message), desc.label, FN);
++        wgc::command::RenderBundleEncoder::dummy(device_id)
++    } else {
++        created.unwrap_or_else(|cause| {
++            handle_error(error_sink, cause, desc.label, FN);
++            wgc::command::RenderBundleEncoder::dummy(device_id)
++        })
++    };
++    Arc::into_raw(Arc::new(WGPURenderBundleEncoderImpl {
++        context: context.clone(),
++        encoder: Box::into_raw(Box::new(Some(Box::into_raw(Box::new(encoder))))),
++        error_sink: error_sink.clone(),
++        resources: Mutex::new(Vec::new()),
++    }))
+ }
+ 
+ // CodeBrix (patches/0022): wgpuDeviceCreateRenderPipeline without the error report, which its

@@ -172,6 +172,7 @@ public sealed unsafe partial class RenderPass
     public void BeginOcclusionQuery(uint queryIndex)
     {
         ThrowIfEnded();
+        if (OcclusionQueries != null) Frame.RecordQuery(OcclusionQueries, queryIndex);
         Native.WebGpu.RenderPassEncoderBeginOcclusionQuery(Handle, queryIndex);
     }
 
@@ -190,7 +191,8 @@ public sealed unsafe partial class RenderPass
         ArgumentNullException.ThrowIfNull(querySet);
         ThrowIfEnded();
         GraphicsFrame.CheckQuery(querySet, queryIndex, GpuQuerySet.PipelineStatisticsType);
-        Native.WebGpu.RenderPassEncoderBeginPipelineStatisticsQuery(Handle, querySet.Handle, queryIndex);
+        Frame.RecordQuery(querySet, queryIndex);
+        Native.WebGpu.RenderPassEncoderBeginPipelineStatisticsQuery(Handle, querySet.NativeHandle, queryIndex);
     }
 
     /// <summary>Stops the current pipeline-statistics query.</summary>
@@ -209,7 +211,8 @@ public sealed unsafe partial class RenderPass
         ThrowIfEnded();
         GraphicsFrame.CheckQuery(querySet, queryIndex, QueryType.Timestamp);
         if (!Frame.Context.HasFeature(NativeFeature.TimestampQueryInsidePasses)) throw new InvalidOperationException("Timestamps inside a pass need the native feature NativeFeature.TimestampQueryInsidePasses; use pass timestamps (RenderPassOptions.Timestamps) otherwise.");
-        Native.WebGpu.RenderPassEncoderWriteTimestamp(Handle, querySet.Handle, queryIndex);
+        Frame.RecordQuery(querySet, queryIndex);
+        Native.WebGpu.RenderPassEncoderWriteTimestamp(Handle, querySet.NativeHandle, queryIndex);
     }
 
     /// <summary>Opens a named debug group around the following commands; close it with <see cref="PopDebugGroup" />.</summary>
@@ -314,7 +317,8 @@ public sealed unsafe partial class ComputePass
         ArgumentNullException.ThrowIfNull(querySet);
         ThrowIfEnded();
         GraphicsFrame.CheckQuery(querySet, queryIndex, GpuQuerySet.PipelineStatisticsType);
-        Native.WebGpu.ComputePassEncoderBeginPipelineStatisticsQuery(Handle, querySet.Handle, queryIndex);
+        Frame.RecordQuery(querySet, queryIndex);
+        Native.WebGpu.ComputePassEncoderBeginPipelineStatisticsQuery(Handle, querySet.NativeHandle, queryIndex);
     }
 
     /// <summary>Stops the current pipeline-statistics query.</summary>
@@ -333,7 +337,8 @@ public sealed unsafe partial class ComputePass
         ThrowIfEnded();
         GraphicsFrame.CheckQuery(querySet, queryIndex, QueryType.Timestamp);
         if (!Frame.Context.HasFeature(NativeFeature.TimestampQueryInsidePasses)) throw new InvalidOperationException("Timestamps inside a pass need the native feature NativeFeature.TimestampQueryInsidePasses; use pass timestamps (ComputePassOptions.Timestamps) otherwise.");
-        Native.WebGpu.ComputePassEncoderWriteTimestamp(Handle, querySet.Handle, queryIndex);
+        Frame.RecordQuery(querySet, queryIndex);
+        Native.WebGpu.ComputePassEncoderWriteTimestamp(Handle, querySet.NativeHandle, queryIndex);
     }
 
     /// <summary>Opens a named debug group around the following commands; close it with <see cref="PopDebugGroup" />.</summary>

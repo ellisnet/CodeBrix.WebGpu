@@ -4,8 +4,8 @@
 //   d6079ccf2131cbc608f1d43cb41ee935b4b799b85dc3498f4f5b1a3ecae9e6a7  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/schema.json
 //   f9e2ef6f1b5f91ad1c077c15c6fba5f55e6f52935af2adef40bc5597b06bb5ca  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/webgpu.yml
 //   183a0ac74481dcfee98821d890058dec9e6ff167d95475e524ae2b6de674af51  wgpu-native-tools/specs/wgpu.yml
-//   2784405e2cfa2600e8b0382ad2b80a4da3e0abc1a075dcae076408488c4ce4cb  wgpu-native-tools/specs/codebrix.yml
-//   59fbcc4895d378814f4409a36e9864a722394dc4995a04cdc814702c66e10740  wgpu-native-tools/specs/proc-table-notes.txt
+//   068de7b809d31b26a09aaece6114cb3383368d884a64583ea519bd834edf1794  wgpu-native-tools/specs/codebrix.yml
+//   e99d8f02a2b31ad4aa6e06dfa0d2ae50285de9349fb36c676e01aae19efa3d22  wgpu-native-tools/specs/proc-table-notes.txt
 
 using System.Runtime.InteropServices;
 
@@ -350,8 +350,8 @@ public static unsafe partial class WebGpu
     /// callbacks run AFTER the device's own uncaptured-error / device-lost callbacks, which keep working
     /// unchanged - a listener never replaces or silences them. When the device has wgpu's DEFAULT
     /// uncaptured-error handler (no <c>uncapturedErrorCallbackInfo.callback</c> at creation, or an adopted
-    /// device), that handler ends the process, so listeners run just BEFORE it instead (they see the fault,
-    /// the process still ends). The listener lives until removed or until the device's last handle and
+    /// device), which only writes the fault to the engine's log, listeners run just BEFORE it instead. The errors
+    /// of a lost device go to the listeners alone, or to the log when there is none. The listener lives until removed or until the device's last handle and
     /// every object created from it are released.
     /// </summary>
     /// <param name="device">The device.</param>
@@ -467,7 +467,7 @@ public static unsafe partial class WebGpu
     /// with <c>PollType::Wait { submission_index, timeout }</c> or <c>PollType::Poll</c>). Callbacks of finished
     /// work (buffer maps, submitted-work-done) run during the call, whatever the result. Every failure
     /// comes back as a <see cref="CodebrixPollResult" />; nothing is reported through the device's error
-    /// callbacks (a fault listener's device-lost callback runs once when the device is first seen lost).
+    /// callbacks except a loss of the device, which runs its device-lost callback as everywhere.
     /// </summary>
     /// <param name="device">The device.</param>
     /// <param name="wait">
@@ -490,12 +490,12 @@ public static unsafe partial class WebGpu
 
     /// <summary>
     /// Removes a fault listener. When it returns, the listener's callbacks are not running and will not
-    /// be called again.
+    /// be called again. Safe after the last release of the device, and while another thread makes it.
     /// </summary>
-    /// <param name="device">The device the listener was added to.</param>
+    /// <param name="device">The device the listener was added to, or NULL. It is only compared, so it may be released already.</param>
     /// <param name="listenerId">The id <see cref="WebGpu.CodebrixDeviceAddFaultListener" /> returned.</param>
     /// <returns>
-    /// <c>WGPUStatus_Success</c>, or <c>WGPUStatus_Error</c> when the device has no listener with that id (or when
+    /// <c>WGPUStatus_Success</c>, or <c>WGPUStatus_Error</c> when there is no listener with that id any more (or when
     /// called from inside a fault callback).
     /// </returns>
     [LibraryImport("codebrix_wgpu", EntryPoint = "wgpuCodebrixDeviceRemoveFaultListener")]
@@ -646,7 +646,9 @@ public static unsafe partial class WebGpu
     public static partial Status CodebrixTextureGetD3d12Info(Texture texture, CodebrixD3d12TextureInfo* info);
 
     /// <summary>
-    /// Fills <see cref="CodebrixVulkanTextureInfo" /> for a texture on the Vulkan backend.
+    /// Fills <see cref="CodebrixVulkanTextureInfo" /> for a texture on the Vulkan backend. From this call on the
+    /// image and its memory survive a loss or destruction of the device: they are freed by the texture's last
+    /// release (or by <c>wgpuTextureDestroy</c>), as while the device lives.
     /// </summary>
     /// <param name="texture">The texture.</param>
     /// <param name="info">Receives the Vulkan image.</param>

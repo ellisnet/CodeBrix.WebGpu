@@ -124,8 +124,9 @@ public sealed class FrameTimings
 /// <para>
 /// GPU TIME NEEDS <see cref="FeatureName.TimestampQuery" /> (ask for it in <see cref="GraphicsContextOptions" />). Where it
 /// is missing the GPU values are null ("not available"), the CPU values still work, the summary line says
-/// <c>gpu n/a</c>, and nothing is an error. The model renderer's shadow passes and bloom's own passes cannot be marked
-/// one by one: they are not inside the application's marked passes. Not thread-safe.
+/// <c>gpu n/a</c>, and nothing is an error. Results that a lost device takes with it never arrive, without an error
+/// either. The model renderer's shadow passes and bloom's own passes cannot be marked one by one: they are not inside
+/// the application's marked passes. Not thread-safe.
 /// </para>
 /// </remarks>
 public sealed class FrameTimer : GraphicsResource
@@ -336,11 +337,9 @@ public sealed class FrameTimer : GraphicsResource
             switch (readback.State)
             {
                 case ReadbackState.Mapping when readback.Mapping.IsCompleted:
-                    if (readback.Mapping.IsCompletedSuccessfully && readback.Buffer.MapState == BufferMapState.Mapped)
+                    int count = readback.Names.Count;
+                    if (readback.Mapping.IsCompletedSuccessfully && readback.Buffer.MapState == BufferMapState.Mapped && TryReadTicks(readback.Buffer, count))
                     {
-                        int count = readback.Names.Count;
-                        readback.Buffer.ReadMapped<ulong>(ticks.AsSpan(0, count * 2), 0);
-                        readback.Buffer.Unmap();
                         double[] milliseconds = new double[count];
                         MillisecondsFromTicks(ticks.AsSpan(0, count * 2), periodNanoseconds, milliseconds);
                         KeyValuePair<string, double>[] passes = new KeyValuePair<string, double>[count];
@@ -348,11 +347,8 @@ public sealed class FrameTimer : GraphicsResource
                         arrived ??= new List<(long, KeyValuePair<string, double>[])>();
                         arrived.Add((readback.Frame, passes));
                     }
-                    else if (readback.Buffer.MapState == BufferMapState.Mapped)
-                    {
-                        readback.Buffer.Unmap();
-                    }
 
+                    readback.Buffer.Unmap();
                     _ = readback.Mapping.Exception;
                     readback.Mapping = null;
                     readback.Names.Clear();
@@ -368,6 +364,20 @@ public sealed class FrameTimer : GraphicsResource
         if (arrived == null) return;
         arrived.Sort((a, b) => a.Frame.CompareTo(b.Frame));
         foreach ((long frame, KeyValuePair<string, double>[] passes) in arrived) ApplyGpu(frame, passes);
+    }
+
+    // False when the mapped results are gone with a lost device: a timer then has no GPU times, which is not an error.
+    private bool TryReadTicks(GpuBuffer buffer, int passes)
+    {
+        try
+        {
+            buffer.ReadMapped<ulong>(ticks.AsSpan(0, passes * 2), 0);
+            return true;
+        }
+        catch (GraphicsException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Takes one frame's GPU results into the timings and the smoothed values.</summary>

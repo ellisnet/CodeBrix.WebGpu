@@ -71,6 +71,14 @@ pub unsafe fn texture_parts(texture: native::WGPUTexture) -> Option<TextureFacts
     })
 }
 
+/// Keeps `image` (what holds the native image of a texture) until the texture's last release or
+/// wgpuTextureDestroy, also when the device is lost before (patches/0043).
+pub unsafe fn hand_out_image(texture: native::WGPUTexture, image: Arc<dyn std::any::Any + Send + Sync>) {
+    if let Some(t) = unsafe { texture.as_ref() } {
+        *t.handed_out.lock() = Some(image);
+    }
+}
+
 /// The wgpu-core global and command encoder id behind a command encoder.
 pub unsafe fn command_encoder_parts(
     encoder: native::WGPUCommandEncoder,
@@ -92,22 +100,17 @@ pub fn new_adapter(context: &Arc<Context>, id: id::AdapterId) -> native::WGPUAda
 /// without a descriptor).
 pub fn new_device(
     context: &Arc<Context>,
+    adapter_id: id::AdapterId,
     device_id: id::DeviceId,
     queue_id: id::QueueId,
 ) -> native::WGPUDevice {
-    let device_impl = Arc::new_cyclic(|device| {
-        let error_sink = crate::ErrorSinkRaw::new(crate::DEFAULT_DEVICE_LOST_HANDLER, device.clone());
-        crate::WGPUDeviceImpl {
-            context: context.clone(),
-            id: device_id,
-            queue: Arc::new(crate::QueueId {
-                context: context.clone(),
-                id: queue_id,
-            }),
-            error_sink: Arc::new(Mutex::new(error_sink)),
-        }
-    });
-    Arc::into_raw(device_impl)
+    crate::new_device(context, adapter_id, device_id, queue_id, crate::DEFAULT_DEVICE_LOST_HANDLER, None)
+}
+
+/// Runs the device-lost callback of every device of `context` whose loss is known and not reported yet
+/// (patches/0027), as wgpu-native's own polling functions do. Call it with nothing locked.
+pub fn report_losses(context: &Arc<Context>) {
+    crate::report_losses(context);
 }
 
 /// wgpu-native's conv::map_texture_format for a format it knows, None otherwise. conv's own `_` arm
@@ -162,7 +165,8 @@ pub unsafe fn new_texture(
         id: texture_id,
         error_sink: device.error_sink.clone(),
         surface_id: None,
-        has_surface_presented: Arc::new(atomic::AtomicBool::default()),
+        has_surface_presented: atomic::AtomicBool::default(),
+        handed_out: Default::default(),
         data: crate::TextureData {
             usage: descriptor.usage,
             dimension: descriptor.dimension,
@@ -187,23 +191,25 @@ pub unsafe fn command_encoder_report_error(
 
 // --- fault listeners (wgpuCodebrixDeviceAddFaultListener) ------------------------------------------
 //
-// wgpu-native keeps a device's uncaptured-error and device-lost callbacks in its ErrorSinkRaw and calls
-// them with the sink locked. The listener fan-out (src/codebrix.rs) replaces BOTH with its own
-// trampolines exactly once per sink, keeping the host's originals in HostFaultHandlers so the
-// trampolines call them first (or last, for wgpu's default handler, which ends the process). These
-// helpers only read and swap the two fields; nothing else of the sink is touched.
+// wgpu-native keeps a device's uncaptured-error callback in its ErrorSinkRaw, and calls it with the sink
+// locked, and its device-lost callback in its DeviceLoss (patches/0027), called once with nothing locked.
+// The listener fan-out (src/codebrix.rs) replaces BOTH with its own trampolines exactly once per sink,
+// keeping the host's originals in HostFaultHandlers so the trampolines call them first (or last, for
+// wgpu's default handler, which only logs: patches/0016). These helpers only read and swap the two fields.
 
 /// The callbacks a device's error sink had before the fan-out trampolines replaced them.
 #[derive(Clone, Copy)]
 pub struct HostFaultHandlers {
     pub uncaptured: native::WGPUUncapturedErrorCallback,
     pub uncaptured_userdata: [*mut c_void; 2],
-    /// The uncaptured handler is wgpu-native's default one (it ends the process).
+    /// The uncaptured handler is wgpu-native's default one (it only logs).
     pub uncaptured_is_default: bool,
     pub lost: native::WGPUDeviceLostCallback,
     pub lost_userdata: [*mut c_void; 2],
-    /// The device-lost handler is wgpu-native's default one (it ends the process).
+    /// The device-lost handler is wgpu-native's default one (it only logs).
     pub lost_is_default: bool,
+    /// The device-lost handler has run already: neither handler may be called any more.
+    pub lost_reported: bool,
 }
 
 // SAFETY: plain C callback pointers and their userdata, which the host promised may be used from any
@@ -253,20 +259,23 @@ pub unsafe fn device_fault_hook(
     let Some(make) = install else { return Some(FaultHook::NotHooked) };
     let default_uncaptured = crate::default_uncaptured_error_handler as *const () as usize;
     let default_lost = crate::default_device_lost_handler as *const () as usize;
+    let mut loss = d.loss.state.lock();
     let host = HostFaultHandlers {
         uncaptured: sink.uncaptured_handler.callback,
         uncaptured_userdata: [sink.uncaptured_handler.userdata.get_1(), sink.uncaptured_handler.userdata.get_2()],
         uncaptured_is_default: sink.uncaptured_handler.callback.map(|f| f as usize) == Some(default_uncaptured),
-        lost: sink.device_lost_handler.callback,
-        lost_userdata: [sink.device_lost_handler.userdata.get_1(), sink.device_lost_handler.userdata.get_2()],
-        lost_is_default: sink.device_lost_handler.callback.map(|f| f as usize) == Some(default_lost),
+        lost: loss.handler.callback,
+        lost_userdata: [loss.handler.userdata.get_1(), loss.handler.userdata.get_2()],
+        lost_is_default: loss.handler.callback.map(|f| f as usize) == Some(default_lost),
+        lost_reported: loss.reported,
     };
     let userdata = make(host);
+    loss.hooked = true;
     sink.uncaptured_handler = crate::DeviceCallback {
         callback: uncaptured,
         userdata: crate::utils::Userdata::new(userdata, std::ptr::null_mut()),
     };
-    sink.device_lost_handler = crate::DeviceCallback {
+    loss.handler = crate::DeviceCallback {
         callback: lost,
         userdata: crate::utils::Userdata::new(userdata, std::ptr::null_mut()),
     };

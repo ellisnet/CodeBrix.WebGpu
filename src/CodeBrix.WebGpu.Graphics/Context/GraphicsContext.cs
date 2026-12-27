@@ -265,6 +265,9 @@ public sealed unsafe partial class GraphicsContext : IDisposable, IWebGpuDeviceS
         IsDisposed = true;
         if (!pendingSurface.IsNull) Native.WebGpu.SurfaceRelease(pendingSurface);
         pendingSurface = Surface.Null;
+
+        // The releases below run the device-lost callback; a disposed context has not lost its device.
+        ContextRegistry.Unregister(registryId);
         if (!Queue.IsNull) Native.WebGpu.QueueRelease(Queue);
         if (!Device.IsNull) Native.WebGpu.DeviceRelease(Device);
         if (!Adapter.IsNull) Native.WebGpu.AdapterRelease(Adapter);
@@ -273,7 +276,6 @@ public sealed unsafe partial class GraphicsContext : IDisposable, IWebGpuDeviceS
         Device = Device.Null;
         Adapter = Adapter.Null;
         Instance = Instance.Null;
-        ContextRegistry.Unregister(registryId);
     }
 
     /// <summary>Describes the context.</summary>

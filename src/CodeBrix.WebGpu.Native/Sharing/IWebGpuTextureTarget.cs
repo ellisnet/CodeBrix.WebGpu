@@ -75,7 +75,7 @@ public interface IWebGpuTextureTarget
 
     /// <summary>
     /// Finishes and submits the pass's encoder and hands the texture back to the other renderer. The commands must be
-    /// complete (no render or compute pass left open). The engine ends the process on an invalid submission, so an
+    /// complete (no render or compute pass left open). An invalid submission does not run, so an
     /// implementation should finish the encoder inside a validation error scope and, on an error, submit nothing,
     /// close the pass and throw (<c>WebGpuSkiaTarget</c> throws <c>WebGpuSkiaValidationException</c>).
     /// </summary>

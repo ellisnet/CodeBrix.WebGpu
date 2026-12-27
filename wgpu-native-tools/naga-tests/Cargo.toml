@@ -1,0 +1,29 @@
+# ==============================================================================================
+# naga-tests - what the patched naga does with WGSL, on every back end (nothing here ships)
+# ==============================================================================================
+#
+#   ./run.sh              builds a patched copy of ../naga in ../build-scratch/naga-tests and tests it
+#   ./run.sh --update     ... and writes the texts in expected/ anew: read the difference before keeping it
+#
+# The MSL and HLSL of the patches to ../naga can only run on macOS and Windows; here their text is compared
+# with expected/, which was read against the languages' own documentation. naga's upstream tests are not in
+# its published archive and need crates that ../vendor does not have.
+#
+# Copyright (c) 2026 Jeremy Ellis and contributors. SPDX-License-Identifier: MIT
+# ==============================================================================================
+
+[package]
+name = "naga-tests"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+# "=" and the lock: exactly the crates the library is built with.
+naga = { version = "=29.0.3", features = ["wgsl-in", "spv-out", "msl-out", "hlsl-out", "glsl-out", "wgsl-out", "dot-out"] }
+
+[patch.crates-io]
+naga = { path = "../naga" }

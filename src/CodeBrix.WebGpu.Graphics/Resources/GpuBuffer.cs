@@ -99,7 +99,7 @@ public sealed unsafe partial class GpuBuffer : GraphicsResource
     /// <exception cref="ObjectDisposedException">The buffer has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The buffer lacks <see cref="BufferUsage.CopySrc" />, or is mapped.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The range does not fit, or the offset is not a multiple of 4.</exception>
-    /// <exception cref="GraphicsException">The staging buffer could not be mapped.</exception>
+    /// <exception cref="GraphicsException">The staging buffer could not be mapped, or the device was lost while the call waited (nothing is copied).</exception>
     public void Read<T>(Span<T> destination, ulong byteOffset = 0)
         where T : unmanaged
     {
@@ -122,8 +122,7 @@ public sealed unsafe partial class GpuBuffer : GraphicsResource
             Native.WebGpu.QueueSubmit(Context.Queue, 1, &commands);
             Native.WebGpu.CommandBufferRelease(commands);
             Native.WebGpu.CommandEncoderRelease(encoder);
-            if (!GpuRequests.MapRead(Context.Device, staging, (nuint)padded, out string message)) throw new GraphicsException("The readback buffer could not be mapped: " + message);
-            byte* mapped = (byte*)Native.WebGpu.BufferGetConstMappedRange(staging, 0, (nuint)padded);
+            byte* mapped = GpuRequests.MapReadback(Context, staging, (nuint)padded);
             fixed (byte* target = bytes)
             {
                 Native.Interop.FastMemory.Copy(mapped, target, (nuint)bytes.Length);
@@ -152,7 +151,15 @@ public sealed unsafe partial class GpuBuffer : GraphicsResource
 
     private protected override void ReleaseNative()
     {
-        if (!Handle.IsNull) Native.WebGpu.BufferRelease(Handle);
-        Handle = Buffer.Null;
+        // The handle goes first and under the lock: a map that completes on another thread must not use it any more.
+        // Releasing runs the callback of a map that is still pending, so that happens outside the lock.
+        Buffer released;
+        lock (mapping)
+        {
+            released = Handle;
+            Handle = Buffer.Null;
+        }
+
+        if (!released.IsNull) Native.WebGpu.BufferRelease(released);
     }
 }

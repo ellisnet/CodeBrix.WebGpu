@@ -28,6 +28,9 @@ public sealed unsafe partial class RenderPass : IDisposable
     /// <summary>The frame the pass belongs to.</summary>
     public GraphicsFrame Frame { get; }
 
+    /// <summary>The set occlusion queries go to, or null (none, or a pass someone else began).</summary>
+    internal GpuQuerySet OcclusionQueries { get; init; }
+
     /// <summary>The target.</summary>
     public RenderTargetView Target { get; }
 

@@ -1,0 +1,298 @@
+CodeBrix patch 0033 - `enable subgroups;` and the subgroup_uniformity diagnostic (naga: enable_extension.rs,
+parse/mod.rs, diagnostic_filter.rs, common/wgsl/diagnostics.rs)
+
+WHAT: the directive of the WGSL standard is accepted where the adapter has subgroup operations. It changes
+nothing else: shaders may still use the operations without it, as they always could here. Filters of the
+standard's subgroup_uniformity diagnostic are known as well, as a directive, on functions, and - for this
+rule only, because it never triggers here - on statements and bodies, where naga refuses every filter.
+`enable subgroup_size_control;`, another feature, is now named as not implemented instead of unknown.
+WHY: every standard shader with subgroups begins with the directive, so none compiled; and one that calls a
+subgroup function in non-uniform control flow must turn that diagnostic off.
+UPSTREAM: no fix exists: gfx-rs/wgpu trunk refuses the directive (issues 5555, 8202; read 2026-12-27).
+CodeBrix's own change.
+
+--- a/naga/src/common/wgsl/diagnostics.rs
++++ b/naga/src/common/wgsl/diagnostics.rs
+@@ -49,12 +49,14 @@
+ 
+ impl StandardFilterableTriggeringRule {
+     const DERIVATIVE_UNIFORMITY: &'static str = "derivative_uniformity";
++    const SUBGROUP_UNIFORMITY: &'static str = "subgroup_uniformity";
+ 
+     /// Convert from a sentinel word in WGSL into its associated
+     /// [`StandardFilterableTriggeringRule`], if possible.
+     pub fn from_wgsl_ident(s: &str) -> Option<Self> {
+         Some(match s {
+             Self::DERIVATIVE_UNIFORMITY => Self::DerivativeUniformity,
++            Self::SUBGROUP_UNIFORMITY => Self::SubgroupUniformity,
+             _ => return None,
+         })
+     }
+@@ -64,6 +66,7 @@
+     pub const fn to_wgsl_ident(self) -> &'static str {
+         match self {
+             Self::DerivativeUniformity => Self::DERIVATIVE_UNIFORMITY,
++            Self::SubgroupUniformity => Self::SUBGROUP_UNIFORMITY,
+         }
+     }
+ }
+--- a/naga/src/diagnostic_filter.rs
++++ b/naga/src/diagnostic_filter.rs
+@@ -76,6 +76,9 @@
+ #[cfg_attr(feature = "arbitrary", derive(Arbitrary))]
+ pub enum StandardFilterableTriggeringRule {
+     DerivativeUniformity,
++    /// CodeBrix (patches/0033): known, so that shaders can filter it; it never triggers, because
++    /// the uniformity of subgroup and quad operations is not analysed.
++    SubgroupUniformity,
+ }
+ 
+ impl StandardFilterableTriggeringRule {
+@@ -85,7 +88,7 @@
+     /// severities.
+     pub(crate) const fn default_severity(self) -> Severity {
+         match self {
+-            Self::DerivativeUniformity => Severity::Error,
++            Self::DerivativeUniformity | Self::SubgroupUniformity => Severity::Error,
+         }
+     }
+ }
+--- a/naga/src/front/wgsl/parse/directive/enable_extension.rs
++++ b/naga/src/front/wgsl/parse/directive/enable_extension.rs
+@@ -21,6 +21,9 @@
+     wgpu_cooperative_matrix: bool,
+     draw_index: bool,
+     primitive_index: bool,
++    /// Whether `enable subgroups;` was written earlier in the shader module. Nothing asks: subgroup
++    /// operations need the capability, not the directive.
++    subgroups: bool,
+ }
+ 
+ impl EnableExtensions {
+@@ -36,6 +39,7 @@
+             wgpu_cooperative_matrix: false,
+             draw_index: false,
+             primitive_index: false,
++            subgroups: false,
+         }
+     }
+ 
+@@ -56,6 +60,7 @@
+             ImplementedEnableExtension::WgpuCooperativeMatrix => &mut self.wgpu_cooperative_matrix,
+             ImplementedEnableExtension::DrawIndex => &mut self.draw_index,
+             ImplementedEnableExtension::PrimitiveIndex => &mut self.primitive_index,
++            ImplementedEnableExtension::Subgroups => &mut self.subgroups,
+         };
+         *field = true;
+     }
+@@ -75,6 +80,7 @@
+             ImplementedEnableExtension::WgpuCooperativeMatrix => self.wgpu_cooperative_matrix,
+             ImplementedEnableExtension::DrawIndex => self.draw_index,
+             ImplementedEnableExtension::PrimitiveIndex => self.primitive_index,
++            ImplementedEnableExtension::Subgroups => self.subgroups,
+         }
+     }
+ 
+@@ -125,6 +131,7 @@
+     const RAY_TRACING_PIPELINE: &'static str = "wgpu_ray_tracing_pipeline";
+     const COOPERATIVE_MATRIX: &'static str = "wgpu_cooperative_matrix";
+     const SUBGROUPS: &'static str = "subgroups";
++    const SUBGROUP_SIZE_CONTROL: &'static str = "subgroup_size_control";
+     const PRIMITIVE_INDEX: &'static str = "primitive_index";
+     const DRAW_INDEX: &'static str = "draw_index";
+ 
+@@ -147,7 +154,11 @@
+             Self::COOPERATIVE_MATRIX => {
+                 Self::Implemented(ImplementedEnableExtension::WgpuCooperativeMatrix)
+             }
+-            Self::SUBGROUPS => Self::Unimplemented(UnimplementedEnableExtension::Subgroups),
++            // CodeBrix (patches/0033)
++            Self::SUBGROUPS => Self::Implemented(ImplementedEnableExtension::Subgroups),
++            Self::SUBGROUP_SIZE_CONTROL => {
++                Self::Unimplemented(UnimplementedEnableExtension::SubgroupSizeControl)
++            }
+             Self::DRAW_INDEX => Self::Implemented(ImplementedEnableExtension::DrawIndex),
+             Self::PRIMITIVE_INDEX => Self::Implemented(ImplementedEnableExtension::PrimitiveIndex),
+             _ => return Err(Box::new(Error::UnknownEnableExtension(span, word))),
+@@ -170,9 +181,10 @@
+                 ImplementedEnableExtension::DrawIndex => Self::DRAW_INDEX,
+                 ImplementedEnableExtension::PrimitiveIndex => Self::PRIMITIVE_INDEX,
+                 ImplementedEnableExtension::WgpuRayTracingPipeline => Self::RAY_TRACING_PIPELINE,
++                ImplementedEnableExtension::Subgroups => Self::SUBGROUPS,
+             },
+             Self::Unimplemented(kind) => match kind {
+-                UnimplementedEnableExtension::Subgroups => Self::SUBGROUPS,
++                UnimplementedEnableExtension::SubgroupSizeControl => Self::SUBGROUP_SIZE_CONTROL,
+             },
+         }
+     }
+@@ -218,6 +230,13 @@
+     ///
+     /// [`enable primitive-index;`]: https://www.w3.org/TR/WGSL/#extension-primitive_index
+     PrimitiveIndex,
++    /// Enables subgroup built-ins in all languages. CodeBrix (patches/0033): the built-ins also work
++    /// without the directive, as they did before it was accepted.
++    ///
++    /// In the WGSL standard, this corresponds to [`enable subgroups;`].
++    ///
++    /// [`enable subgroups;`]: https://www.w3.org/TR/WGSL/#extension-subgroups
++    Subgroups,
+ }
+ 
+ impl ImplementedEnableExtension {
+@@ -233,6 +252,7 @@
+         Self::WgpuCooperativeMatrix,
+         Self::DrawIndex,
+         Self::PrimitiveIndex,
++        Self::Subgroups,
+     ];
+ 
+     /// Returns slice of all variants of [`ImplementedEnableExtension`].
+@@ -254,6 +274,7 @@
+             Self::WgpuRayTracingPipeline => C::RAY_TRACING_PIPELINE,
+             Self::DrawIndex => C::DRAW_INDEX,
+             Self::PrimitiveIndex => C::PRIMITIVE_INDEX,
++            Self::Subgroups => C::SUBGROUP,
+         }
+     }
+ }
+@@ -271,18 +292,18 @@
+ /// A variant of [`EnableExtension::Unimplemented`].
+ #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
+ pub enum UnimplementedEnableExtension {
+-    /// Enables subgroup built-ins in all languages.
++    /// Enables the `subgroup_size` attribute.
+     ///
+-    /// In the WGSL standard, this corresponds to [`enable subgroups;`].
++    /// In the WGSL standard, this corresponds to [`enable subgroup_size_control;`].
+     ///
+-    /// [`enable subgroups;`]: https://www.w3.org/TR/WGSL/#extension-subgroups
+-    Subgroups,
++    /// [`enable subgroup_size_control;`]: https://www.w3.org/TR/WGSL/#extension-subgroup_size_control
++    SubgroupSizeControl,
+ }
+ 
+ impl UnimplementedEnableExtension {
+     pub(crate) const fn tracking_issue_num(self) -> u16 {
+         match self {
+-            Self::Subgroups => 5555,
++            Self::SubgroupSizeControl => 10049,
+         }
+     }
+ }
+--- a/naga/src/front/wgsl/parse/mod.rs
++++ b/naga/src/front/wgsl/parse/mod.rs
+@@ -1251,6 +1251,18 @@
+         self.track_recursion(|this| {
+             this.push_rule_span(Rule::Statement, lexer);
+ 
++            // CodeBrix (patches/0033): the attributes stand in front of the statement, whichever it is.
++            let has_attributes = lexer.peek().0 == Token::Attribute;
++            this.statement_attributes(lexer, "statements")?;
++            if has_attributes {
++                match lexer.peek() {
++                    (Token::Paren('{') | Token::Word("if" | "switch" | "loop" | "while" | "for"), _) => {}
++                    (_, span) => {
++                        return Err(Box::new(Error::Unexpected(span, ExpectedToken::Statement)));
++                    }
++                }
++            }
++
+             // We peek here instead of eagerly getting the next token since
+             // `Parser::block` expects its first token to be `{`.
+             //
+@@ -1333,6 +1345,7 @@
+                 }
+                 (Token::Word("switch"), _) => {
+                     let selector = this.expression(lexer, ctx)?;
++                    this.statement_attributes(lexer, "`switch` bodies")?;
+                     let brace_span = lexer.expect_span(Token::Paren('{'))?;
+                     let brace_nesting_level =
+                         Self::increase_brace_nesting(brace_nesting_level, brace_span)?;
+@@ -1557,6 +1570,7 @@
+         let mut continuing = ast::Block::default();
+         let mut break_if = None;
+ 
++        self.statement_attributes(lexer, "`loop` bodies")?;
+         let brace_span = lexer.expect_span(Token::Paren('{'))?;
+         let brace_nesting_level = Self::increase_brace_nesting(brace_nesting_level, brace_span)?;
+ 
+@@ -1568,6 +1582,7 @@
+                 // the last thing in the loop body
+ 
+                 // Expect a opening brace to start the continuing block
++                self.statement_attributes(lexer, "`continuing` blocks")?;
+                 let brace_span = lexer.expect_span(Token::Paren('{'))?;
+                 let brace_nesting_level =
+                     Self::increase_brace_nesting(brace_nesting_level, brace_span)?;
+@@ -1625,24 +1640,27 @@
+         })
+     }
+ 
+-    /// compound_statement
+-    fn block<'a>(
++    /// The `@diagnostic(…)` attributes of a statement or of the braces of its body.
++    ///
++    /// CodeBrix (patches/0033): filters of `subgroup_uniformity` are accepted and forgotten, because
++    /// that rule never triggers. Filters of other rules are still refused here.
++    fn statement_attributes<'a>(
+         &mut self,
+         lexer: &mut Lexer<'a>,
+-        ctx: &mut ExpressionContext<'a, '_, '_>,
+-        brace_nesting_level: u8,
+-    ) -> Result<'a, (ast::Block<'a>, Span)> {
+-        self.push_rule_span(Rule::Block, lexer);
+-
+-        ctx.local_table.push_scope();
+-
++        site_name_plural: &'static str,
++    ) -> Result<'a, ()> {
+         let mut diagnostic_filters = DiagnosticFilterMap::new();
++        let mut all_without_effect = true;
+ 
+         self.push_rule_span(Rule::Attribute, lexer);
+         while lexer.next_if(Token::Attribute) {
+             let (name, name_span) = lexer.next_ident_with_span()?;
+             if let Some(DirectiveKind::Diagnostic) = DirectiveKind::from_ident(name) {
+                 let filter = self.diagnostic_filter(lexer)?;
++                all_without_effect &= filter.triggering_rule
++                    == FilterableTriggeringRule::Standard(
++                        StandardFilterableTriggeringRule::SubgroupUniformity,
++                    );
+                 let span = self.peek_rule_span(lexer);
+                 diagnostic_filters
+                     .add(filter, span, ShouldConflictOnFullDuplicate::Yes)
+@@ -1656,15 +1674,31 @@
+         }
+         self.pop_rule_span(lexer);
+ 
+-        if !diagnostic_filters.is_empty() {
++        if !diagnostic_filters.is_empty() && !all_without_effect {
+             return Err(Box::new(
+                 Error::DiagnosticAttributeNotYetImplementedAtParseSite {
+-                    site_name_plural: "compound statements",
++                    site_name_plural,
+                     spans: diagnostic_filters.spans().collect(),
+                 },
+             ));
+         }
+ 
++        Ok(())
++    }
++
++    /// compound_statement
++    fn block<'a>(
++        &mut self,
++        lexer: &mut Lexer<'a>,
++        ctx: &mut ExpressionContext<'a, '_, '_>,
++        brace_nesting_level: u8,
++    ) -> Result<'a, (ast::Block<'a>, Span)> {
++        self.push_rule_span(Rule::Block, lexer);
++
++        ctx.local_table.push_scope();
++
++        self.statement_attributes(lexer, "compound statements")?;
++
+         let brace_span = lexer.expect_span(Token::Paren('{'))?;
+         let brace_nesting_level = Self::increase_brace_nesting(brace_nesting_level, brace_span)?;
+         let mut block = ast::Block::default();

@@ -8,19 +8,27 @@ namespace CodeBrix.WebGpu.Native;
 /// <remarks>
 /// <para>
 /// Ownership: every handle stays owned by the source. Reading a property takes NO reference. The handles are valid
-/// until the source is disposed (or otherwise releases its device); a consumer that keeps a handle longer than one
-/// call takes its own reference (<see cref="WebGpu.InstanceAddRef" />, <see cref="WebGpu.AdapterAddRef" />,
-/// <see cref="WebGpu.DeviceAddRef" />, <see cref="WebGpu.QueueAddRef" />) and later releases only that reference -
-/// then the source and the consumer may be disposed in either order (the native objects live until the last
-/// reference is released).
+/// until the source is disposed (or otherwise releases its device). A consumer that keeps ANY of them longer than one
+/// call always takes a reference of the DEVICE (<see cref="WebGpu.DeviceAddRef" />), and one of every other handle it
+/// keeps (<see cref="WebGpu.QueueAddRef" />, <see cref="WebGpu.AdapterAddRef" />,
+/// <see cref="WebGpu.InstanceAddRef" />), and later releases exactly those, the device after the queue and the
+/// instance last. Then the source and the consumer may be disposed in either order.
+/// </para>
+/// <para>
+/// The last <see cref="WebGpu.DeviceRelease" /> destroys the device, and only references of the device count: with a
+/// reference of the queue, a buffer or a texture alone the handle stays valid but stops working when the source lets
+/// the device go (its errors are then only logged). A source that ends the device for everybody
+/// (<see cref="WebGpu.DeviceDestroy" />) leaves the consumer with a lost device.
 /// </para>
 /// <para>
 /// Threading and ordering: the source and its consumers submit to the same <see cref="Queue" />, so the order of
 /// their calls orders their GPU work. Use the device from one thread unless the source says otherwise.
 /// </para>
 /// <para>
-/// Errors: a consumer installs no callbacks of its own on a device it did not create. Check
-/// <see cref="HasUncapturedErrorHandler" /> before relying on uncaptured errors being reported rather than fatal.
+/// Errors: a consumer installs no callbacks of its own on a device it did not create; it listens with a
+/// <see cref="WebGpuFaultListener" /> or uses error scopes. No uncaptured error ends the process. Check
+/// <see cref="HasUncapturedErrorHandler" /> before relying on the source to hear them: when it is false they are only
+/// logged (<see cref="WebGpu.SetLogCallback" />), and once the source has been disposed nobody may hear them at all.
 /// </para>
 /// </remarks>
 public interface IWebGpuDeviceSource
@@ -46,7 +54,7 @@ public interface IWebGpuDeviceSource
     /// <summary>
     /// True when the source installed an uncaptured-error callback on the device (so validation errors that no error
     /// scope catches are reported to the source). False when it did not - for example a device adopted over a native
-    /// device the application created: the engine's default handler then ENDS THE PROCESS on any uncaptured error,
+    /// device the application created: the engine's default handler then only logs an uncaptured error,
     /// so a consumer checks risky work inside error scopes (<see cref="WebGpu.DevicePushErrorScope" /> /
     /// <see cref="WebGpu.DevicePopErrorScope" />).
     /// </summary>

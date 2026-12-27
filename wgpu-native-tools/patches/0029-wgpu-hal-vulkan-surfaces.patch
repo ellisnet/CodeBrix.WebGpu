@@ -1,0 +1,157 @@
+CodeBrix patch 0029 - surfaces the Vulkan driver refuses, and a second device for a surface
+(wgpu-hal/src/vulkan/instance.rs, swapchain/native.rs)
+
+WHAT: the six vkCreate*SurfaceKHR calls (Xlib, XCB, Wayland, Android, Win32, Metal layer) return an InstanceError
+when the driver fails, as the functions around them do when the extension is missing. They called expect(), which
+ends the process. wgpuInstanceCreateSurface then returns NULL and logs (patches/0028).
+A surface that is configured with another device than before gives the old swapchain and its semaphores and fence
+back to the device that made them, and the new swapchain does not name the old one as its predecessor. All of it was
+done with the new device, which Vulkan does not allow. With one device nothing changes.
+WHY: vkCreateAndroidSurfaceKHR fails with VK_ERROR_NATIVE_WINDOW_IN_USE_KHR while something else (another surface not
+yet released, a canvas, a camera) is connected to the window; and an application that rebuilds after a device loss
+configures the surface it has with its new device.
+UPSTREAM: gfx-rs/wgpu trunk (a0c9d51b7b, 2026-12-23) returns the error in all vkCreate calls but the Metal one, and
+still uses the new device for the old swapchain. Re-check on every bump.
+
+--- a/wgpu-hal/src/vulkan/instance.rs
++++ b/wgpu-hal/src/vulkan/instance.rs
+@@ -191,6 +191,12 @@ impl super::InstanceShared {
+     }
+ }
+ 
++// CodeBrix (patches/0029): a surface the driver refuses is an error, as everywhere else in this file's
++// create_surface functions; it ended the process.
++fn surface_error(error: vk::Result) -> crate::InstanceError {
++    crate::InstanceError::with_source(String::from("the driver could not create a surface"), error)
++}
++
+ impl super::Instance {
+     pub fn shared_instance(&self) -> &super::InstanceShared {
+         &self.shared
+@@ -408,8 +414,7 @@ impl super::Instance {
+                 .window(window)
+                 .dpy(dpy);
+ 
+-            unsafe { xlib_loader.create_xlib_surface(&info, None) }
+-                .expect("XlibSurface::create_xlib_surface() failed")
++            unsafe { xlib_loader.create_xlib_surface(&info, None) }.map_err(surface_error)?
+         };
+ 
+         Ok(self.create_surface_from_vk_surface_khr(surface))
+@@ -433,8 +438,7 @@ impl super::Instance {
+                 .window(window)
+                 .connection(connection);
+ 
+-            unsafe { xcb_loader.create_xcb_surface(&info, None) }
+-                .expect("XcbSurface::create_xcb_surface() failed")
++            unsafe { xcb_loader.create_xcb_surface(&info, None) }.map_err(surface_error)?
+         };
+ 
+         Ok(self.create_surface_from_vk_surface_khr(surface))
+@@ -459,7 +463,7 @@ impl super::Instance {
+                 .display(display)
+                 .surface(surface);
+ 
+-            unsafe { w_loader.create_wayland_surface(&info, None) }.expect("WaylandSurface failed")
++            unsafe { w_loader.create_wayland_surface(&info, None) }.map_err(surface_error)?
+         };
+ 
+         Ok(self.create_surface_from_vk_surface_khr(surface))
+@@ -482,7 +486,7 @@ impl super::Instance {
+                 .flags(vk::AndroidSurfaceCreateFlagsKHR::empty())
+                 .window(window);
+ 
+-            unsafe { a_loader.create_android_surface(&info, None) }.expect("AndroidSurface failed")
++            unsafe { a_loader.create_android_surface(&info, None) }.map_err(surface_error)?
+         };
+ 
+         Ok(self.create_surface_from_vk_surface_khr(surface))
+@@ -506,11 +510,7 @@ impl super::Instance {
+                 .hwnd(hwnd);
+             let win32_loader =
+                 khr::win32_surface::Instance::new(&self.shared.entry, &self.shared.raw);
+-            unsafe {
+-                win32_loader
+-                    .create_win32_surface(&info, None)
+-                    .expect("Unable to create Win32 surface")
+-            }
++            unsafe { win32_loader.create_win32_surface(&info, None) }.map_err(surface_error)?
+         };
+ 
+         Ok(self.create_surface_from_vk_surface_khr(surface))
+@@ -536,7 +536,7 @@ impl super::Instance {
+                 .flags(vk::MetalSurfaceCreateFlagsEXT::empty())
+                 .layer(layer.as_ptr().as_ptr());
+ 
+-            unsafe { metal_loader.create_metal_surface(&vk_info, None).unwrap() }
++            unsafe { metal_loader.create_metal_surface(&vk_info, None) }.map_err(surface_error)?
+         };
+ 
+         Ok(self.create_surface_from_vk_surface_khr(surface))
+--- a/wgpu-hal/src/vulkan/swapchain/native.rs
++++ b/wgpu-hal/src/vulkan/swapchain/native.rs
+@@ -161,7 +161,17 @@ impl Surface for NativeSurface {
+         let functor = khr::swapchain::Device::new(&self.instance.raw, &device.shared.raw);
+ 
+         let old_swapchain = match provided_old_swapchain {
+-            Some(osc) => osc.as_any().downcast_ref::<NativeSwapchain>().unwrap().raw,
++            Some(osc) => {
++                let old = osc.as_any().downcast_ref::<NativeSwapchain>().unwrap();
++                if Arc::ptr_eq(&old.device, &device.shared) {
++                    old.raw
++                } else {
++                    // CodeBrix (patches/0029): a swapchain of another device cannot be replaced, only
++                    // destroyed, and by that device.
++                    unsafe { old.functor.destroy_swapchain(old.raw, None) };
++                    vk::SwapchainKHR::null()
++                }
++            }
+             None => vk::SwapchainKHR::null(),
+         };
+ 
+@@ -337,7 +347,10 @@ pub(crate) struct NativeSwapchain {
+ }
+ 
+ impl Swapchain for NativeSwapchain {
+-    unsafe fn release_resources(&mut self, device: &crate::vulkan::Device) {
++    unsafe fn release_resources(&mut self, _device: &crate::vulkan::Device) {
++        // CodeBrix (patches/0029): these are objects of the swapchain's own device; `_device` is the one
++        // the surface is being configured with, which may be another (the first was lost).
++        let device = Arc::clone(&self.device);
+         profiling::scope!("Swapchain::release_resources");
+         {
+             profiling::scope!("vkDeviceWaitIdle");
+@@ -345,14 +358,13 @@ impl Swapchain for NativeSwapchain {
+             // the presentation work is done, we are forced to wait until the device is idle.
+             let _ = unsafe {
+                 device
+-                    .shared
+                     .raw
+                     .device_wait_idle()
+                     .map_err(map_host_device_oom_and_lost_err)
+             };
+         };
+ 
+-        unsafe { device.shared.raw.destroy_fence(self.fence, None) }
++        unsafe { device.raw.destroy_fence(self.fence, None) }
+ 
+         // We cannot take this by value, as the function returns `self`.
+         for semaphore in self.acquire_semaphores.drain(..) {
+@@ -361,7 +373,7 @@ impl Swapchain for NativeSwapchain {
+             );
+             let mutex_removed = arc_removed.into_inner();
+ 
+-            unsafe { mutex_removed.destroy(&device.shared.raw) };
++            unsafe { mutex_removed.destroy(&device.raw) };
+         }
+ 
+         for semaphore in self.present_semaphores.drain(..) {
+@@ -370,7 +382,7 @@ impl Swapchain for NativeSwapchain {
+             );
+             let mutex_removed = arc_removed.into_inner();
+ 
+-            unsafe { mutex_removed.destroy(&device.shared.raw) };
++            unsafe { mutex_removed.destroy(&device.raw) };
+         }
+     }
+ 

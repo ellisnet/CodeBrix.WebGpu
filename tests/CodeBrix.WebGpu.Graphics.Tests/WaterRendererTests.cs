@@ -45,6 +45,18 @@ public class WaterRendererTests
     };
 
     [Fact]
+    public void the_suns_group_binds_an_array_of_depth_layers()
+    {
+        //Act
+        BindingLayoutEntry[] entries = WaterRenderer.SunLayoutEntries();
+
+        //Assert - one layout for one map and for cascades; one map is an array of one layer, never a plain 2D depth texture
+        entries.Should().HaveCount(2);
+        entries[0].Should().Be(BindingLayoutEntry.Texture(0, ShaderStage.Fragment, TextureSampleType.Depth, TextureViewDimension.Dimension2DArray));
+        entries[1].Should().Be(BindingLayoutEntry.Sampler(1, ShaderStage.Fragment, SamplerBindingType.Comparison));
+    }
+
+    [Fact]
     public unsafe void WaterUniforms_has_the_shaders_offsets()
     {
         //Arrange

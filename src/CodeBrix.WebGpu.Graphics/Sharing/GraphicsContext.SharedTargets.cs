@@ -16,10 +16,10 @@ public sealed unsafe partial class GraphicsContext
     /// <summary>
     /// True when the device has an uncaptured-error callback, so WebGPU errors no error scope catches are reported
     /// (through <see cref="UncapturedError" /> for a device this context created; through the owner's handler for a
-    /// wrapped one) rather than fatal. False for an adopted device (<see cref="IsAdopted" />) and for a device wrapped
-    /// from an <see cref="IWebGpuDeviceSource" /> that reports none: the engine's default handler then ends the
-    /// process on any uncaptured error (this library still checks object creation and frame submission inside error
-    /// scopes). A device wrapped from raw handles is assumed to have one.
+    /// wrapped one). False for an adopted device (<see cref="IsAdopted" />) and for a device wrapped from an
+    /// <see cref="IWebGpuDeviceSource" /> that reports none: the engine then only logs an uncaptured error (this library
+    /// still checks object creation and frame submission inside error scopes). A device wrapped from raw handles is
+    /// assumed to have one.
     /// </summary>
     public bool HasUncapturedErrorHandler => !IsAdopted && !sourceHasNoErrorHandler;
 

@@ -4,8 +4,8 @@
 //   d6079ccf2131cbc608f1d43cb41ee935b4b799b85dc3498f4f5b1a3ecae9e6a7  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/schema.json
 //   f9e2ef6f1b5f91ad1c077c15c6fba5f55e6f52935af2adef40bc5597b06bb5ca  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/webgpu.yml
 //   183a0ac74481dcfee98821d890058dec9e6ff167d95475e524ae2b6de674af51  wgpu-native-tools/specs/wgpu.yml
-//   2784405e2cfa2600e8b0382ad2b80a4da3e0abc1a075dcae076408488c4ce4cb  wgpu-native-tools/specs/codebrix.yml
-//   59fbcc4895d378814f4409a36e9864a722394dc4995a04cdc814702c66e10740  wgpu-native-tools/specs/proc-table-notes.txt
+//   068de7b809d31b26a09aaece6114cb3383368d884a64583ea519bd834edf1794  wgpu-native-tools/specs/codebrix.yml
+//   e99d8f02a2b31ad4aa6e06dfa0d2ae50285de9349fb36c676e01aae19efa3d22  wgpu-native-tools/specs/proc-table-notes.txt
 //
 // The static half of wgpuCodebrixGetProcStatus: one (WGPUCodebrixProcStatus, required backend) pair per
 // function-table ordinal (WGPUCodebrixProcTable order = the C symbols in ordinal order), from
@@ -23,26 +23,26 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuAdapterHasFeature
     (0x000C0001, 0), // wgpuAdapterInfoFreeMembers
     (0x000C0001, 0), // wgpuAdapterRelease
-    (0x000C0003, 0), // wgpuAdapterRequestDevice
+    (0x000C0001, 0), // wgpuAdapterRequestDevice
     (0x000C0001, 0), // wgpuBindGroupAddRef
     (0x000C0001, 0), // wgpuBindGroupLayoutAddRef
     (0x000C0001, 0), // wgpuBindGroupLayoutRelease
-    (0x000C0002, 0), // wgpuBindGroupLayoutSetLabel
+    (0x000C0004, 0), // wgpuBindGroupLayoutSetLabel
     (0x000C0001, 0), // wgpuBindGroupRelease
-    (0x000C0002, 0), // wgpuBindGroupSetLabel
+    (0x000C0004, 0), // wgpuBindGroupSetLabel
     (0x000C0001, 0), // wgpuBufferAddRef
     (0x000C0001, 0), // wgpuBufferDestroy
-    (0x000C0003, 0), // wgpuBufferGetConstMappedRange
-    (0x000C0002, 0), // wgpuBufferGetMapState
-    (0x000C0003, 0), // wgpuBufferGetMappedRange
+    (0x000C0001, 0), // wgpuBufferGetConstMappedRange
+    (0x000C0001, 0), // wgpuBufferGetMapState
+    (0x000C0001, 0), // wgpuBufferGetMappedRange
     (0x000C0001, 0), // wgpuBufferGetSize
     (0x000C0001, 0), // wgpuBufferGetUsage
     (0x000C0001, 0), // wgpuBufferMapAsync
-    (0x000C0002, 0), // wgpuBufferReadMappedRange
+    (0x000C0001, 0), // wgpuBufferReadMappedRange
     (0x000C0001, 0), // wgpuBufferRelease
-    (0x000C0002, 0), // wgpuBufferSetLabel
+    (0x000C0004, 0), // wgpuBufferSetLabel
     (0x000C0001, 0), // wgpuBufferUnmap
-    (0x000C0002, 0), // wgpuBufferWriteMappedRange
+    (0x000C0001, 0), // wgpuBufferWriteMappedRange
     (0x000C0001, 0), // wgpuCodebrixAdapterGetDownlevelCapabilities
     (0x000C0001, 1), // wgpuCodebrixAdapterGetPipelineCacheKey
     (0x000C0001, 0), // wgpuCodebrixAdapterGetTextureFormatFeatures
@@ -62,8 +62,8 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuCodebrixGetProcStatus
     (0x000C0001, 0), // wgpuCodebrixGetStructLayout
     (0x000C0004, 2), // wgpuCodebrixInstanceAdoptD3d12Device
-    (0x000C0003, 3), // wgpuCodebrixInstanceAdoptMetalDevice
-    (0x000C0003, 1), // wgpuCodebrixInstanceAdoptVulkanDevice
+    (0x000C0001, 3), // wgpuCodebrixInstanceAdoptMetalDevice
+    (0x000C0001, 1), // wgpuCodebrixInstanceAdoptVulkanDevice
     (0x000C0001, 0), // wgpuCodebrixPipelineCacheAddRef
     (0x000C0001, 1), // wgpuCodebrixPipelineCacheGetData
     (0x000C0001, 0), // wgpuCodebrixPipelineCacheRelease
@@ -74,7 +74,7 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 1), // wgpuCodebrixVulkanGetAdoptRequirements
     (0x000C0001, 0), // wgpuCommandBufferAddRef
     (0x000C0001, 0), // wgpuCommandBufferRelease
-    (0x000C0002, 0), // wgpuCommandBufferSetLabel
+    (0x000C0004, 0), // wgpuCommandBufferSetLabel
     (0x000C0001, 0), // wgpuCommandEncoderAddRef
     (0x000C0001, 0), // wgpuCommandEncoderBeginComputePass
     (0x000C0001, 0), // wgpuCommandEncoderBeginRenderPass
@@ -90,7 +90,7 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuCommandEncoderPushDebugGroup
     (0x000C0001, 0), // wgpuCommandEncoderRelease
     (0x000C0001, 0), // wgpuCommandEncoderResolveQuerySet
-    (0x000C0002, 0), // wgpuCommandEncoderSetLabel
+    (0x000C0004, 0), // wgpuCommandEncoderSetLabel
     (0x000C0001, 0), // wgpuCommandEncoderWriteTimestamp
     (0x000C0001, 0), // wgpuComputePassEncoderAddRef
     (0x000C0001, 0), // wgpuComputePassEncoderBeginPipelineStatisticsQuery
@@ -104,13 +104,13 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuComputePassEncoderRelease
     (0x000C0001, 0), // wgpuComputePassEncoderSetBindGroup
     (0x000C0001, 0), // wgpuComputePassEncoderSetImmediates
-    (0x000C0002, 0), // wgpuComputePassEncoderSetLabel
+    (0x000C0004, 0), // wgpuComputePassEncoderSetLabel
     (0x000C0001, 0), // wgpuComputePassEncoderSetPipeline
     (0x000C0001, 0), // wgpuComputePassEncoderWriteTimestamp
     (0x000C0001, 0), // wgpuComputePipelineAddRef
     (0x000C0001, 0), // wgpuComputePipelineGetBindGroupLayout
     (0x000C0001, 0), // wgpuComputePipelineRelease
-    (0x000C0002, 0), // wgpuComputePipelineSetLabel
+    (0x000C0004, 0), // wgpuComputePipelineSetLabel
     (0x000C0001, 0), // wgpuCreateInstance
     (0x000C0001, 0), // wgpuDeviceAddRef
     (0x000C0001, 0), // wgpuDeviceCreateBindGroup
@@ -118,22 +118,22 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuDeviceCreateBuffer
     (0x000C0001, 0), // wgpuDeviceCreateCommandEncoder
     (0x000C0001, 0), // wgpuDeviceCreateComputePipeline
-    (0x000C0002, 0), // wgpuDeviceCreateComputePipelineAsync
+    (0x000C0001, 0), // wgpuDeviceCreateComputePipelineAsync
     (0x000C0001, 0), // wgpuDeviceCreatePipelineLayout
     (0x000C0001, 0), // wgpuDeviceCreateQuerySet
-    (0x000C0003, 0), // wgpuDeviceCreateRenderBundleEncoder
+    (0x000C0001, 0), // wgpuDeviceCreateRenderBundleEncoder
     (0x000C0001, 0), // wgpuDeviceCreateRenderPipeline
-    (0x000C0002, 0), // wgpuDeviceCreateRenderPipelineAsync
+    (0x000C0001, 0), // wgpuDeviceCreateRenderPipelineAsync
     (0x000C0001, 0), // wgpuDeviceCreateSampler
     (0x000C0001, 0), // wgpuDeviceCreateShaderModule
     (0x000C0001, 0), // wgpuDeviceCreateShaderModuleSpirV
     (0x000C0001, 0), // wgpuDeviceCreateShaderModuleTrusted
     (0x000C0001, 0), // wgpuDeviceCreateTexture
     (0x000C0001, 0), // wgpuDeviceDestroy
-    (0x000C0002, 0), // wgpuDeviceGetAdapterInfo
+    (0x000C0001, 0), // wgpuDeviceGetAdapterInfo
     (0x000C0001, 0), // wgpuDeviceGetFeatures
     (0x000C0001, 0), // wgpuDeviceGetLimits
-    (0x000C0002, 0), // wgpuDeviceGetLostFuture
+    (0x000C0004, 0), // wgpuDeviceGetLostFuture
     (0x000C0001, 3), // wgpuDeviceGetNativeMetalDevice
     (0x000C0001, 0), // wgpuDeviceGetQueue
     (0x000C0001, 0), // wgpuDeviceHasFeature
@@ -141,44 +141,44 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuDevicePopErrorScope
     (0x000C0001, 0), // wgpuDevicePushErrorScope
     (0x000C0001, 0), // wgpuDeviceRelease
-    (0x000C0002, 0), // wgpuDeviceSetLabel
+    (0x000C0004, 0), // wgpuDeviceSetLabel
     (0x000C0001, 0), // wgpuDeviceStartGraphicsDebuggerCapture
     (0x000C0001, 0), // wgpuDeviceStopGraphicsDebuggerCapture
-    (0x000C0002, 0), // wgpuExternalTextureAddRef
-    (0x000C0002, 0), // wgpuExternalTextureRelease
-    (0x000C0002, 0), // wgpuExternalTextureSetLabel
+    (0x000C0004, 0), // wgpuExternalTextureAddRef
+    (0x000C0004, 0), // wgpuExternalTextureRelease
+    (0x000C0004, 0), // wgpuExternalTextureSetLabel
     (0x000C0001, 0), // wgpuGenerateReport
-    (0x000C0002, 0), // wgpuGetInstanceFeatures
+    (0x000C0001, 0), // wgpuGetInstanceFeatures
     (0x000C0001, 0), // wgpuGetInstanceLimits
-    (0x000C0002, 0), // wgpuGetProcAddress
+    (0x000C0001, 0), // wgpuGetProcAddress
     (0x000C0001, 0), // wgpuGetVersion
-    (0x000C0002, 0), // wgpuHasInstanceFeature
+    (0x000C0001, 0), // wgpuHasInstanceFeature
     (0x000C0001, 0), // wgpuInstanceAddRef
-    (0x000C0003, 0), // wgpuInstanceCreateSurface
+    (0x000C0001, 0), // wgpuInstanceCreateSurface
     (0x000C0001, 0), // wgpuInstanceEnumerateAdapters
-    (0x000C0002, 0), // wgpuInstanceGetWGSLLanguageFeatures
-    (0x000C0002, 0), // wgpuInstanceHasWGSLLanguageFeature
+    (0x000C0001, 0), // wgpuInstanceGetWGSLLanguageFeatures
+    (0x000C0001, 0), // wgpuInstanceHasWGSLLanguageFeature
     (0x000C0001, 0), // wgpuInstanceProcessEvents
     (0x000C0001, 0), // wgpuInstanceRelease
     (0x000C0001, 0), // wgpuInstanceRequestAdapter
-    (0x000C0002, 0), // wgpuInstanceWaitAny
+    (0x000C0004, 0), // wgpuInstanceWaitAny
     (0x000C0001, 0), // wgpuPipelineLayoutAddRef
     (0x000C0001, 0), // wgpuPipelineLayoutRelease
-    (0x000C0002, 0), // wgpuPipelineLayoutSetLabel
+    (0x000C0004, 0), // wgpuPipelineLayoutSetLabel
     (0x000C0001, 0), // wgpuQuerySetAddRef
-    (0x000C0003, 0), // wgpuQuerySetDestroy
+    (0x000C0001, 0), // wgpuQuerySetDestroy
     (0x000C0001, 0), // wgpuQuerySetGetCount
     (0x000C0001, 0), // wgpuQuerySetGetType
     (0x000C0001, 0), // wgpuQuerySetRelease
-    (0x000C0002, 0), // wgpuQuerySetSetLabel
+    (0x000C0004, 0), // wgpuQuerySetSetLabel
     (0x000C0001, 0), // wgpuQueueAddRef
     (0x000C0001, 3), // wgpuQueueGetNativeMetalCommandQueue
     (0x000C0001, 0), // wgpuQueueGetTimestampPeriod
     (0x000C0001, 0), // wgpuQueueOnSubmittedWorkDone
     (0x000C0001, 0), // wgpuQueueRelease
-    (0x000C0002, 0), // wgpuQueueSetLabel
-    (0x000C0003, 0), // wgpuQueueSubmit
-    (0x000C0003, 0), // wgpuQueueSubmitForIndex
+    (0x000C0004, 0), // wgpuQueueSetLabel
+    (0x000C0001, 0), // wgpuQueueSubmit
+    (0x000C0001, 0), // wgpuQueueSubmitForIndex
     (0x000C0001, 0), // wgpuQueueWriteBuffer
     (0x000C0001, 0), // wgpuQueueWriteTexture
     (0x000C0001, 0), // wgpuRenderBundleAddRef
@@ -187,7 +187,7 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuRenderBundleEncoderDrawIndexed
     (0x000C0001, 0), // wgpuRenderBundleEncoderDrawIndexedIndirect
     (0x000C0001, 0), // wgpuRenderBundleEncoderDrawIndirect
-    (0x000C0003, 0), // wgpuRenderBundleEncoderFinish
+    (0x000C0001, 0), // wgpuRenderBundleEncoderFinish
     (0x000C0001, 0), // wgpuRenderBundleEncoderInsertDebugMarker
     (0x000C0001, 0), // wgpuRenderBundleEncoderPopDebugGroup
     (0x000C0001, 0), // wgpuRenderBundleEncoderPushDebugGroup
@@ -195,11 +195,11 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuRenderBundleEncoderSetBindGroup
     (0x000C0001, 0), // wgpuRenderBundleEncoderSetImmediates
     (0x000C0001, 0), // wgpuRenderBundleEncoderSetIndexBuffer
-    (0x000C0002, 0), // wgpuRenderBundleEncoderSetLabel
+    (0x000C0004, 0), // wgpuRenderBundleEncoderSetLabel
     (0x000C0001, 0), // wgpuRenderBundleEncoderSetPipeline
     (0x000C0001, 0), // wgpuRenderBundleEncoderSetVertexBuffer
     (0x000C0001, 0), // wgpuRenderBundleRelease
-    (0x000C0002, 0), // wgpuRenderBundleSetLabel
+    (0x000C0004, 0), // wgpuRenderBundleSetLabel
     (0x000C0001, 0), // wgpuRenderPassEncoderAddRef
     (0x000C0001, 0), // wgpuRenderPassEncoderBeginOcclusionQuery
     (0x000C0001, 0), // wgpuRenderPassEncoderBeginPipelineStatisticsQuery
@@ -223,7 +223,7 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuRenderPassEncoderSetBlendConstant
     (0x000C0001, 0), // wgpuRenderPassEncoderSetImmediates
     (0x000C0001, 0), // wgpuRenderPassEncoderSetIndexBuffer
-    (0x000C0002, 0), // wgpuRenderPassEncoderSetLabel
+    (0x000C0004, 0), // wgpuRenderPassEncoderSetLabel
     (0x000C0001, 0), // wgpuRenderPassEncoderSetPipeline
     (0x000C0001, 0), // wgpuRenderPassEncoderSetScissorRect
     (0x000C0001, 0), // wgpuRenderPassEncoderSetStencilReference
@@ -233,27 +233,27 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuRenderPipelineAddRef
     (0x000C0001, 0), // wgpuRenderPipelineGetBindGroupLayout
     (0x000C0001, 0), // wgpuRenderPipelineRelease
-    (0x000C0002, 0), // wgpuRenderPipelineSetLabel
+    (0x000C0004, 0), // wgpuRenderPipelineSetLabel
     (0x000C0001, 0), // wgpuSamplerAddRef
     (0x000C0001, 0), // wgpuSamplerRelease
-    (0x000C0002, 0), // wgpuSamplerSetLabel
+    (0x000C0004, 0), // wgpuSamplerSetLabel
     (0x000C0001, 0), // wgpuSetLogCallback
     (0x000C0001, 0), // wgpuSetLogLevel
     (0x000C0001, 0), // wgpuShaderModuleAddRef
-    (0x000C0002, 0), // wgpuShaderModuleGetCompilationInfo
+    (0x000C0001, 0), // wgpuShaderModuleGetCompilationInfo
     (0x000C0001, 0), // wgpuShaderModuleRelease
-    (0x000C0002, 0), // wgpuShaderModuleSetLabel
+    (0x000C0004, 0), // wgpuShaderModuleSetLabel
     (0x000C0001, 0), // wgpuSupportedFeaturesFreeMembers
-    (0x000C0002, 0), // wgpuSupportedInstanceFeaturesFreeMembers
-    (0x000C0002, 0), // wgpuSupportedWGSLLanguageFeaturesFreeMembers
+    (0x000C0001, 0), // wgpuSupportedInstanceFeaturesFreeMembers
+    (0x000C0001, 0), // wgpuSupportedWGSLLanguageFeaturesFreeMembers
     (0x000C0001, 0), // wgpuSurfaceAddRef
     (0x000C0001, 0), // wgpuSurfaceCapabilitiesFreeMembers
-    (0x000C0003, 0), // wgpuSurfaceConfigure
+    (0x000C0001, 0), // wgpuSurfaceConfigure
     (0x000C0001, 0), // wgpuSurfaceGetCapabilities
-    (0x000C0003, 0), // wgpuSurfaceGetCurrentTexture
+    (0x000C0001, 0), // wgpuSurfaceGetCurrentTexture
     (0x000C0001, 0), // wgpuSurfacePresent
     (0x000C0001, 0), // wgpuSurfaceRelease
-    (0x000C0002, 0), // wgpuSurfaceSetLabel
+    (0x000C0004, 0), // wgpuSurfaceSetLabel
     (0x000C0001, 0), // wgpuSurfaceUnconfigure
     (0x000C0001, 0), // wgpuTextureAddRef
     (0x000C0001, 0), // wgpuTextureCreateView
@@ -265,12 +265,278 @@ pub static PROC_STATUS: [(u32, u8); 257] = [
     (0x000C0001, 0), // wgpuTextureGetMipLevelCount
     (0x000C0001, 3), // wgpuTextureGetNativeMetalTexture
     (0x000C0001, 0), // wgpuTextureGetSampleCount
-    (0x000C0002, 0), // wgpuTextureGetTextureBindingViewDimension
+    (0x000C0001, 0), // wgpuTextureGetTextureBindingViewDimension
     (0x000C0001, 0), // wgpuTextureGetUsage
     (0x000C0001, 0), // wgpuTextureGetWidth
     (0x000C0001, 0), // wgpuTextureRelease
-    (0x000C0002, 0), // wgpuTextureSetLabel
+    (0x000C0004, 0), // wgpuTextureSetLabel
     (0x000C0001, 0), // wgpuTextureViewAddRef
     (0x000C0001, 0), // wgpuTextureViewRelease
-    (0x000C0002, 0), // wgpuTextureViewSetLabel
+    (0x000C0004, 0), // wgpuTextureViewSetLabel
 ];
+
+/// The address of an exported function by its C name (wgpuGetProcAddress); None for any other name.
+pub fn proc_address(name: &str) -> Option<*const ()> {
+    use crate::codebrix::*;
+    use wgpu_native::{logging::*, unimplemented::*, *};
+    Some(match name {
+        "wgpuAdapterAddRef" => wgpuAdapterAddRef as *const (),
+        "wgpuAdapterGetFeatures" => wgpuAdapterGetFeatures as *const (),
+        "wgpuAdapterGetInfo" => wgpuAdapterGetInfo as *const (),
+        "wgpuAdapterGetLimits" => wgpuAdapterGetLimits as *const (),
+        "wgpuAdapterHasFeature" => wgpuAdapterHasFeature as *const (),
+        "wgpuAdapterInfoFreeMembers" => wgpuAdapterInfoFreeMembers as *const (),
+        "wgpuAdapterRelease" => wgpuAdapterRelease as *const (),
+        "wgpuAdapterRequestDevice" => wgpuAdapterRequestDevice as *const (),
+        "wgpuBindGroupAddRef" => wgpuBindGroupAddRef as *const (),
+        "wgpuBindGroupLayoutAddRef" => wgpuBindGroupLayoutAddRef as *const (),
+        "wgpuBindGroupLayoutRelease" => wgpuBindGroupLayoutRelease as *const (),
+        "wgpuBindGroupLayoutSetLabel" => wgpuBindGroupLayoutSetLabel as *const (),
+        "wgpuBindGroupRelease" => wgpuBindGroupRelease as *const (),
+        "wgpuBindGroupSetLabel" => wgpuBindGroupSetLabel as *const (),
+        "wgpuBufferAddRef" => wgpuBufferAddRef as *const (),
+        "wgpuBufferDestroy" => wgpuBufferDestroy as *const (),
+        "wgpuBufferGetConstMappedRange" => wgpuBufferGetConstMappedRange as *const (),
+        "wgpuBufferGetMapState" => wgpuBufferGetMapState as *const (),
+        "wgpuBufferGetMappedRange" => wgpuBufferGetMappedRange as *const (),
+        "wgpuBufferGetSize" => wgpuBufferGetSize as *const (),
+        "wgpuBufferGetUsage" => wgpuBufferGetUsage as *const (),
+        "wgpuBufferMapAsync" => wgpuBufferMapAsync as *const (),
+        "wgpuBufferReadMappedRange" => wgpuBufferReadMappedRange as *const (),
+        "wgpuBufferRelease" => wgpuBufferRelease as *const (),
+        "wgpuBufferSetLabel" => wgpuBufferSetLabel as *const (),
+        "wgpuBufferUnmap" => wgpuBufferUnmap as *const (),
+        "wgpuBufferWriteMappedRange" => wgpuBufferWriteMappedRange as *const (),
+        "wgpuCodebrixAdapterGetDownlevelCapabilities" => wgpuCodebrixAdapterGetDownlevelCapabilities as *const (),
+        "wgpuCodebrixAdapterGetPipelineCacheKey" => wgpuCodebrixAdapterGetPipelineCacheKey as *const (),
+        "wgpuCodebrixAdapterGetTextureFormatFeatures" => wgpuCodebrixAdapterGetTextureFormatFeatures as *const (),
+        "wgpuCodebrixCommandEncoderTransitionTexture" => wgpuCodebrixCommandEncoderTransitionTexture as *const (),
+        "wgpuCodebrixDeviceAddFaultListener" => wgpuCodebrixDeviceAddFaultListener as *const (),
+        "wgpuCodebrixDeviceCreatePipelineCache" => wgpuCodebrixDeviceCreatePipelineCache as *const (),
+        "wgpuCodebrixDeviceCreateTextureFromD3d12Resource" => wgpuCodebrixDeviceCreateTextureFromD3d12Resource as *const (),
+        "wgpuCodebrixDeviceCreateTextureFromMetalTexture" => wgpuCodebrixDeviceCreateTextureFromMetalTexture as *const (),
+        "wgpuCodebrixDeviceCreateTextureFromVulkanImage" => wgpuCodebrixDeviceCreateTextureFromVulkanImage as *const (),
+        "wgpuCodebrixDeviceGetBackend" => wgpuCodebrixDeviceGetBackend as *const (),
+        "wgpuCodebrixDeviceGetD3d12Info" => wgpuCodebrixDeviceGetD3d12Info as *const (),
+        "wgpuCodebrixDeviceGetVulkanInfo" => wgpuCodebrixDeviceGetVulkanInfo as *const (),
+        "wgpuCodebrixDevicePoll" => wgpuCodebrixDevicePoll as *const (),
+        "wgpuCodebrixDeviceRemoveFaultListener" => wgpuCodebrixDeviceRemoveFaultListener as *const (),
+        "wgpuCodebrixGetApiVersion" => wgpuCodebrixGetApiVersion as *const (),
+        "wgpuCodebrixGetBuildInfo" => wgpuCodebrixGetBuildInfo as *const (),
+        "wgpuCodebrixGetProcStatus" => wgpuCodebrixGetProcStatus as *const (),
+        "wgpuCodebrixGetStructLayout" => wgpuCodebrixGetStructLayout as *const (),
+        "wgpuCodebrixInstanceAdoptD3d12Device" => wgpuCodebrixInstanceAdoptD3d12Device as *const (),
+        "wgpuCodebrixInstanceAdoptMetalDevice" => wgpuCodebrixInstanceAdoptMetalDevice as *const (),
+        "wgpuCodebrixInstanceAdoptVulkanDevice" => wgpuCodebrixInstanceAdoptVulkanDevice as *const (),
+        "wgpuCodebrixPipelineCacheAddRef" => wgpuCodebrixPipelineCacheAddRef as *const (),
+        "wgpuCodebrixPipelineCacheGetData" => wgpuCodebrixPipelineCacheGetData as *const (),
+        "wgpuCodebrixPipelineCacheRelease" => wgpuCodebrixPipelineCacheRelease as *const (),
+        "wgpuCodebrixSetMetalPreciseMath" => wgpuCodebrixSetMetalPreciseMath as *const (),
+        "wgpuCodebrixTextureGetD3d12Info" => wgpuCodebrixTextureGetD3d12Info as *const (),
+        "wgpuCodebrixTextureGetVulkanInfo" => wgpuCodebrixTextureGetVulkanInfo as *const (),
+        "wgpuCodebrixVulkanAdoptRequirementsFreeMembers" => wgpuCodebrixVulkanAdoptRequirementsFreeMembers as *const (),
+        "wgpuCodebrixVulkanGetAdoptRequirements" => wgpuCodebrixVulkanGetAdoptRequirements as *const (),
+        "wgpuCommandBufferAddRef" => wgpuCommandBufferAddRef as *const (),
+        "wgpuCommandBufferRelease" => wgpuCommandBufferRelease as *const (),
+        "wgpuCommandBufferSetLabel" => wgpuCommandBufferSetLabel as *const (),
+        "wgpuCommandEncoderAddRef" => wgpuCommandEncoderAddRef as *const (),
+        "wgpuCommandEncoderBeginComputePass" => wgpuCommandEncoderBeginComputePass as *const (),
+        "wgpuCommandEncoderBeginRenderPass" => wgpuCommandEncoderBeginRenderPass as *const (),
+        "wgpuCommandEncoderClearBuffer" => wgpuCommandEncoderClearBuffer as *const (),
+        "wgpuCommandEncoderClearTexture" => wgpuCommandEncoderClearTexture as *const (),
+        "wgpuCommandEncoderCopyBufferToBuffer" => wgpuCommandEncoderCopyBufferToBuffer as *const (),
+        "wgpuCommandEncoderCopyBufferToTexture" => wgpuCommandEncoderCopyBufferToTexture as *const (),
+        "wgpuCommandEncoderCopyTextureToBuffer" => wgpuCommandEncoderCopyTextureToBuffer as *const (),
+        "wgpuCommandEncoderCopyTextureToTexture" => wgpuCommandEncoderCopyTextureToTexture as *const (),
+        "wgpuCommandEncoderFinish" => wgpuCommandEncoderFinish as *const (),
+        "wgpuCommandEncoderInsertDebugMarker" => wgpuCommandEncoderInsertDebugMarker as *const (),
+        "wgpuCommandEncoderPopDebugGroup" => wgpuCommandEncoderPopDebugGroup as *const (),
+        "wgpuCommandEncoderPushDebugGroup" => wgpuCommandEncoderPushDebugGroup as *const (),
+        "wgpuCommandEncoderRelease" => wgpuCommandEncoderRelease as *const (),
+        "wgpuCommandEncoderResolveQuerySet" => wgpuCommandEncoderResolveQuerySet as *const (),
+        "wgpuCommandEncoderSetLabel" => wgpuCommandEncoderSetLabel as *const (),
+        "wgpuCommandEncoderWriteTimestamp" => wgpuCommandEncoderWriteTimestamp as *const (),
+        "wgpuComputePassEncoderAddRef" => wgpuComputePassEncoderAddRef as *const (),
+        "wgpuComputePassEncoderBeginPipelineStatisticsQuery" => wgpuComputePassEncoderBeginPipelineStatisticsQuery as *const (),
+        "wgpuComputePassEncoderDispatchWorkgroups" => wgpuComputePassEncoderDispatchWorkgroups as *const (),
+        "wgpuComputePassEncoderDispatchWorkgroupsIndirect" => wgpuComputePassEncoderDispatchWorkgroupsIndirect as *const (),
+        "wgpuComputePassEncoderEnd" => wgpuComputePassEncoderEnd as *const (),
+        "wgpuComputePassEncoderEndPipelineStatisticsQuery" => wgpuComputePassEncoderEndPipelineStatisticsQuery as *const (),
+        "wgpuComputePassEncoderInsertDebugMarker" => wgpuComputePassEncoderInsertDebugMarker as *const (),
+        "wgpuComputePassEncoderPopDebugGroup" => wgpuComputePassEncoderPopDebugGroup as *const (),
+        "wgpuComputePassEncoderPushDebugGroup" => wgpuComputePassEncoderPushDebugGroup as *const (),
+        "wgpuComputePassEncoderRelease" => wgpuComputePassEncoderRelease as *const (),
+        "wgpuComputePassEncoderSetBindGroup" => wgpuComputePassEncoderSetBindGroup as *const (),
+        "wgpuComputePassEncoderSetImmediates" => wgpuComputePassEncoderSetImmediates as *const (),
+        "wgpuComputePassEncoderSetLabel" => wgpuComputePassEncoderSetLabel as *const (),
+        "wgpuComputePassEncoderSetPipeline" => wgpuComputePassEncoderSetPipeline as *const (),
+        "wgpuComputePassEncoderWriteTimestamp" => wgpuComputePassEncoderWriteTimestamp as *const (),
+        "wgpuComputePipelineAddRef" => wgpuComputePipelineAddRef as *const (),
+        "wgpuComputePipelineGetBindGroupLayout" => wgpuComputePipelineGetBindGroupLayout as *const (),
+        "wgpuComputePipelineRelease" => wgpuComputePipelineRelease as *const (),
+        "wgpuComputePipelineSetLabel" => wgpuComputePipelineSetLabel as *const (),
+        "wgpuCreateInstance" => wgpuCreateInstance as *const (),
+        "wgpuDeviceAddRef" => wgpuDeviceAddRef as *const (),
+        "wgpuDeviceCreateBindGroup" => wgpuDeviceCreateBindGroup as *const (),
+        "wgpuDeviceCreateBindGroupLayout" => wgpuDeviceCreateBindGroupLayout as *const (),
+        "wgpuDeviceCreateBuffer" => wgpuDeviceCreateBuffer as *const (),
+        "wgpuDeviceCreateCommandEncoder" => wgpuDeviceCreateCommandEncoder as *const (),
+        "wgpuDeviceCreateComputePipeline" => wgpuDeviceCreateComputePipeline as *const (),
+        "wgpuDeviceCreateComputePipelineAsync" => wgpuDeviceCreateComputePipelineAsync as *const (),
+        "wgpuDeviceCreatePipelineLayout" => wgpuDeviceCreatePipelineLayout as *const (),
+        "wgpuDeviceCreateQuerySet" => wgpuDeviceCreateQuerySet as *const (),
+        "wgpuDeviceCreateRenderBundleEncoder" => wgpuDeviceCreateRenderBundleEncoder as *const (),
+        "wgpuDeviceCreateRenderPipeline" => wgpuDeviceCreateRenderPipeline as *const (),
+        "wgpuDeviceCreateRenderPipelineAsync" => wgpuDeviceCreateRenderPipelineAsync as *const (),
+        "wgpuDeviceCreateSampler" => wgpuDeviceCreateSampler as *const (),
+        "wgpuDeviceCreateShaderModule" => wgpuDeviceCreateShaderModule as *const (),
+        "wgpuDeviceCreateShaderModuleSpirV" => wgpuDeviceCreateShaderModuleSpirV as *const (),
+        "wgpuDeviceCreateShaderModuleTrusted" => wgpuDeviceCreateShaderModuleTrusted as *const (),
+        "wgpuDeviceCreateTexture" => wgpuDeviceCreateTexture as *const (),
+        "wgpuDeviceDestroy" => wgpuDeviceDestroy as *const (),
+        "wgpuDeviceGetAdapterInfo" => wgpuDeviceGetAdapterInfo as *const (),
+        "wgpuDeviceGetFeatures" => wgpuDeviceGetFeatures as *const (),
+        "wgpuDeviceGetLimits" => wgpuDeviceGetLimits as *const (),
+        "wgpuDeviceGetLostFuture" => wgpuDeviceGetLostFuture as *const (),
+        "wgpuDeviceGetNativeMetalDevice" => wgpuDeviceGetNativeMetalDevice as *const (),
+        "wgpuDeviceGetQueue" => wgpuDeviceGetQueue as *const (),
+        "wgpuDeviceHasFeature" => wgpuDeviceHasFeature as *const (),
+        "wgpuDevicePoll" => wgpuDevicePoll as *const (),
+        "wgpuDevicePopErrorScope" => wgpuDevicePopErrorScope as *const (),
+        "wgpuDevicePushErrorScope" => wgpuDevicePushErrorScope as *const (),
+        "wgpuDeviceRelease" => wgpuDeviceRelease as *const (),
+        "wgpuDeviceSetLabel" => wgpuDeviceSetLabel as *const (),
+        "wgpuDeviceStartGraphicsDebuggerCapture" => wgpuDeviceStartGraphicsDebuggerCapture as *const (),
+        "wgpuDeviceStopGraphicsDebuggerCapture" => wgpuDeviceStopGraphicsDebuggerCapture as *const (),
+        "wgpuExternalTextureAddRef" => wgpuExternalTextureAddRef as *const (),
+        "wgpuExternalTextureRelease" => wgpuExternalTextureRelease as *const (),
+        "wgpuExternalTextureSetLabel" => wgpuExternalTextureSetLabel as *const (),
+        "wgpuGenerateReport" => wgpuGenerateReport as *const (),
+        "wgpuGetInstanceFeatures" => wgpuGetInstanceFeatures as *const (),
+        "wgpuGetInstanceLimits" => wgpuGetInstanceLimits as *const (),
+        "wgpuGetProcAddress" => wgpuGetProcAddress as *const (),
+        "wgpuGetVersion" => wgpuGetVersion as *const (),
+        "wgpuHasInstanceFeature" => wgpuHasInstanceFeature as *const (),
+        "wgpuInstanceAddRef" => wgpuInstanceAddRef as *const (),
+        "wgpuInstanceCreateSurface" => wgpuInstanceCreateSurface as *const (),
+        "wgpuInstanceEnumerateAdapters" => wgpuInstanceEnumerateAdapters as *const (),
+        "wgpuInstanceGetWGSLLanguageFeatures" => wgpuInstanceGetWGSLLanguageFeatures as *const (),
+        "wgpuInstanceHasWGSLLanguageFeature" => wgpuInstanceHasWGSLLanguageFeature as *const (),
+        "wgpuInstanceProcessEvents" => wgpuInstanceProcessEvents as *const (),
+        "wgpuInstanceRelease" => wgpuInstanceRelease as *const (),
+        "wgpuInstanceRequestAdapter" => wgpuInstanceRequestAdapter as *const (),
+        "wgpuInstanceWaitAny" => wgpuInstanceWaitAny as *const (),
+        "wgpuPipelineLayoutAddRef" => wgpuPipelineLayoutAddRef as *const (),
+        "wgpuPipelineLayoutRelease" => wgpuPipelineLayoutRelease as *const (),
+        "wgpuPipelineLayoutSetLabel" => wgpuPipelineLayoutSetLabel as *const (),
+        "wgpuQuerySetAddRef" => wgpuQuerySetAddRef as *const (),
+        "wgpuQuerySetDestroy" => wgpuQuerySetDestroy as *const (),
+        "wgpuQuerySetGetCount" => wgpuQuerySetGetCount as *const (),
+        "wgpuQuerySetGetType" => wgpuQuerySetGetType as *const (),
+        "wgpuQuerySetRelease" => wgpuQuerySetRelease as *const (),
+        "wgpuQuerySetSetLabel" => wgpuQuerySetSetLabel as *const (),
+        "wgpuQueueAddRef" => wgpuQueueAddRef as *const (),
+        "wgpuQueueGetNativeMetalCommandQueue" => wgpuQueueGetNativeMetalCommandQueue as *const (),
+        "wgpuQueueGetTimestampPeriod" => wgpuQueueGetTimestampPeriod as *const (),
+        "wgpuQueueOnSubmittedWorkDone" => wgpuQueueOnSubmittedWorkDone as *const (),
+        "wgpuQueueRelease" => wgpuQueueRelease as *const (),
+        "wgpuQueueSetLabel" => wgpuQueueSetLabel as *const (),
+        "wgpuQueueSubmit" => wgpuQueueSubmit as *const (),
+        "wgpuQueueSubmitForIndex" => wgpuQueueSubmitForIndex as *const (),
+        "wgpuQueueWriteBuffer" => wgpuQueueWriteBuffer as *const (),
+        "wgpuQueueWriteTexture" => wgpuQueueWriteTexture as *const (),
+        "wgpuRenderBundleAddRef" => wgpuRenderBundleAddRef as *const (),
+        "wgpuRenderBundleEncoderAddRef" => wgpuRenderBundleEncoderAddRef as *const (),
+        "wgpuRenderBundleEncoderDraw" => wgpuRenderBundleEncoderDraw as *const (),
+        "wgpuRenderBundleEncoderDrawIndexed" => wgpuRenderBundleEncoderDrawIndexed as *const (),
+        "wgpuRenderBundleEncoderDrawIndexedIndirect" => wgpuRenderBundleEncoderDrawIndexedIndirect as *const (),
+        "wgpuRenderBundleEncoderDrawIndirect" => wgpuRenderBundleEncoderDrawIndirect as *const (),
+        "wgpuRenderBundleEncoderFinish" => wgpuRenderBundleEncoderFinish as *const (),
+        "wgpuRenderBundleEncoderInsertDebugMarker" => wgpuRenderBundleEncoderInsertDebugMarker as *const (),
+        "wgpuRenderBundleEncoderPopDebugGroup" => wgpuRenderBundleEncoderPopDebugGroup as *const (),
+        "wgpuRenderBundleEncoderPushDebugGroup" => wgpuRenderBundleEncoderPushDebugGroup as *const (),
+        "wgpuRenderBundleEncoderRelease" => wgpuRenderBundleEncoderRelease as *const (),
+        "wgpuRenderBundleEncoderSetBindGroup" => wgpuRenderBundleEncoderSetBindGroup as *const (),
+        "wgpuRenderBundleEncoderSetImmediates" => wgpuRenderBundleEncoderSetImmediates as *const (),
+        "wgpuRenderBundleEncoderSetIndexBuffer" => wgpuRenderBundleEncoderSetIndexBuffer as *const (),
+        "wgpuRenderBundleEncoderSetLabel" => wgpuRenderBundleEncoderSetLabel as *const (),
+        "wgpuRenderBundleEncoderSetPipeline" => wgpuRenderBundleEncoderSetPipeline as *const (),
+        "wgpuRenderBundleEncoderSetVertexBuffer" => wgpuRenderBundleEncoderSetVertexBuffer as *const (),
+        "wgpuRenderBundleRelease" => wgpuRenderBundleRelease as *const (),
+        "wgpuRenderBundleSetLabel" => wgpuRenderBundleSetLabel as *const (),
+        "wgpuRenderPassEncoderAddRef" => wgpuRenderPassEncoderAddRef as *const (),
+        "wgpuRenderPassEncoderBeginOcclusionQuery" => wgpuRenderPassEncoderBeginOcclusionQuery as *const (),
+        "wgpuRenderPassEncoderBeginPipelineStatisticsQuery" => wgpuRenderPassEncoderBeginPipelineStatisticsQuery as *const (),
+        "wgpuRenderPassEncoderDraw" => wgpuRenderPassEncoderDraw as *const (),
+        "wgpuRenderPassEncoderDrawIndexed" => wgpuRenderPassEncoderDrawIndexed as *const (),
+        "wgpuRenderPassEncoderDrawIndexedIndirect" => wgpuRenderPassEncoderDrawIndexedIndirect as *const (),
+        "wgpuRenderPassEncoderDrawIndirect" => wgpuRenderPassEncoderDrawIndirect as *const (),
+        "wgpuRenderPassEncoderEnd" => wgpuRenderPassEncoderEnd as *const (),
+        "wgpuRenderPassEncoderEndOcclusionQuery" => wgpuRenderPassEncoderEndOcclusionQuery as *const (),
+        "wgpuRenderPassEncoderEndPipelineStatisticsQuery" => wgpuRenderPassEncoderEndPipelineStatisticsQuery as *const (),
+        "wgpuRenderPassEncoderExecuteBundles" => wgpuRenderPassEncoderExecuteBundles as *const (),
+        "wgpuRenderPassEncoderInsertDebugMarker" => wgpuRenderPassEncoderInsertDebugMarker as *const (),
+        "wgpuRenderPassEncoderMultiDrawIndexedIndirect" => wgpuRenderPassEncoderMultiDrawIndexedIndirect as *const (),
+        "wgpuRenderPassEncoderMultiDrawIndexedIndirectCount" => wgpuRenderPassEncoderMultiDrawIndexedIndirectCount as *const (),
+        "wgpuRenderPassEncoderMultiDrawIndirect" => wgpuRenderPassEncoderMultiDrawIndirect as *const (),
+        "wgpuRenderPassEncoderMultiDrawIndirectCount" => wgpuRenderPassEncoderMultiDrawIndirectCount as *const (),
+        "wgpuRenderPassEncoderPopDebugGroup" => wgpuRenderPassEncoderPopDebugGroup as *const (),
+        "wgpuRenderPassEncoderPushDebugGroup" => wgpuRenderPassEncoderPushDebugGroup as *const (),
+        "wgpuRenderPassEncoderRelease" => wgpuRenderPassEncoderRelease as *const (),
+        "wgpuRenderPassEncoderSetBindGroup" => wgpuRenderPassEncoderSetBindGroup as *const (),
+        "wgpuRenderPassEncoderSetBlendConstant" => wgpuRenderPassEncoderSetBlendConstant as *const (),
+        "wgpuRenderPassEncoderSetImmediates" => wgpuRenderPassEncoderSetImmediates as *const (),
+        "wgpuRenderPassEncoderSetIndexBuffer" => wgpuRenderPassEncoderSetIndexBuffer as *const (),
+        "wgpuRenderPassEncoderSetLabel" => wgpuRenderPassEncoderSetLabel as *const (),
+        "wgpuRenderPassEncoderSetPipeline" => wgpuRenderPassEncoderSetPipeline as *const (),
+        "wgpuRenderPassEncoderSetScissorRect" => wgpuRenderPassEncoderSetScissorRect as *const (),
+        "wgpuRenderPassEncoderSetStencilReference" => wgpuRenderPassEncoderSetStencilReference as *const (),
+        "wgpuRenderPassEncoderSetVertexBuffer" => wgpuRenderPassEncoderSetVertexBuffer as *const (),
+        "wgpuRenderPassEncoderSetViewport" => wgpuRenderPassEncoderSetViewport as *const (),
+        "wgpuRenderPassEncoderWriteTimestamp" => wgpuRenderPassEncoderWriteTimestamp as *const (),
+        "wgpuRenderPipelineAddRef" => wgpuRenderPipelineAddRef as *const (),
+        "wgpuRenderPipelineGetBindGroupLayout" => wgpuRenderPipelineGetBindGroupLayout as *const (),
+        "wgpuRenderPipelineRelease" => wgpuRenderPipelineRelease as *const (),
+        "wgpuRenderPipelineSetLabel" => wgpuRenderPipelineSetLabel as *const (),
+        "wgpuSamplerAddRef" => wgpuSamplerAddRef as *const (),
+        "wgpuSamplerRelease" => wgpuSamplerRelease as *const (),
+        "wgpuSamplerSetLabel" => wgpuSamplerSetLabel as *const (),
+        "wgpuSetLogCallback" => wgpuSetLogCallback as *const (),
+        "wgpuSetLogLevel" => wgpuSetLogLevel as *const (),
+        "wgpuShaderModuleAddRef" => wgpuShaderModuleAddRef as *const (),
+        "wgpuShaderModuleGetCompilationInfo" => wgpuShaderModuleGetCompilationInfo as *const (),
+        "wgpuShaderModuleRelease" => wgpuShaderModuleRelease as *const (),
+        "wgpuShaderModuleSetLabel" => wgpuShaderModuleSetLabel as *const (),
+        "wgpuSupportedFeaturesFreeMembers" => wgpuSupportedFeaturesFreeMembers as *const (),
+        "wgpuSupportedInstanceFeaturesFreeMembers" => wgpuSupportedInstanceFeaturesFreeMembers as *const (),
+        "wgpuSupportedWGSLLanguageFeaturesFreeMembers" => wgpuSupportedWGSLLanguageFeaturesFreeMembers as *const (),
+        "wgpuSurfaceAddRef" => wgpuSurfaceAddRef as *const (),
+        "wgpuSurfaceCapabilitiesFreeMembers" => wgpuSurfaceCapabilitiesFreeMembers as *const (),
+        "wgpuSurfaceConfigure" => wgpuSurfaceConfigure as *const (),
+        "wgpuSurfaceGetCapabilities" => wgpuSurfaceGetCapabilities as *const (),
+        "wgpuSurfaceGetCurrentTexture" => wgpuSurfaceGetCurrentTexture as *const (),
+        "wgpuSurfacePresent" => wgpuSurfacePresent as *const (),
+        "wgpuSurfaceRelease" => wgpuSurfaceRelease as *const (),
+        "wgpuSurfaceSetLabel" => wgpuSurfaceSetLabel as *const (),
+        "wgpuSurfaceUnconfigure" => wgpuSurfaceUnconfigure as *const (),
+        "wgpuTextureAddRef" => wgpuTextureAddRef as *const (),
+        "wgpuTextureCreateView" => wgpuTextureCreateView as *const (),
+        "wgpuTextureDestroy" => wgpuTextureDestroy as *const (),
+        "wgpuTextureGetDepthOrArrayLayers" => wgpuTextureGetDepthOrArrayLayers as *const (),
+        "wgpuTextureGetDimension" => wgpuTextureGetDimension as *const (),
+        "wgpuTextureGetFormat" => wgpuTextureGetFormat as *const (),
+        "wgpuTextureGetHeight" => wgpuTextureGetHeight as *const (),
+        "wgpuTextureGetMipLevelCount" => wgpuTextureGetMipLevelCount as *const (),
+        "wgpuTextureGetNativeMetalTexture" => wgpuTextureGetNativeMetalTexture as *const (),
+        "wgpuTextureGetSampleCount" => wgpuTextureGetSampleCount as *const (),
+        "wgpuTextureGetTextureBindingViewDimension" => wgpuTextureGetTextureBindingViewDimension as *const (),
+        "wgpuTextureGetUsage" => wgpuTextureGetUsage as *const (),
+        "wgpuTextureGetWidth" => wgpuTextureGetWidth as *const (),
+        "wgpuTextureRelease" => wgpuTextureRelease as *const (),
+        "wgpuTextureSetLabel" => wgpuTextureSetLabel as *const (),
+        "wgpuTextureViewAddRef" => wgpuTextureViewAddRef as *const (),
+        "wgpuTextureViewRelease" => wgpuTextureViewRelease as *const (),
+        "wgpuTextureViewSetLabel" => wgpuTextureViewSetLabel as *const (),
+        _ => return None,
+    })
+}

@@ -1,0 +1,212 @@
+CodeBrix patch 0023 - wgpuShaderModuleGetCompilationInfo (wgpu-native/src/lib.rs, unimplemented.rs)
+
+WHAT: implements the function (it was unimplemented!(), a process abort). A shader module keeps the errors of
+its creation, with line, column, offset and length where naga gives them (WGSL and GLSL source); every failed
+creation leaves at least one message, so a module without messages is one that compiled. The engine produces
+no warnings. The callback runs before the function returns. A module whose SPIR-V or GLSL could not be parsed
+had no wgpu-core id, and creating a pipeline with it aborted the process; it now has the id of an invalid
+shader, so that the pipeline creation is a validation error, as with WGSL.
+WHY: Rust wgpu reports the same messages (CompilationInfo from CreateShaderModuleError).
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -333,9 +333,16 @@ impl Drop for WGPUSamplerImpl {
+     }
+ }
+ 
++// CodeBrix (patches/0023): one error of a shader's creation, for wgpuShaderModuleGetCompilationInfo.
++struct CompilationMessage {
++    message: String,
++    location: Option<naga::SourceLocation>,
++}
++
+ pub struct WGPUShaderModuleImpl {
+     context: Arc<Context>,
+     id: Option<id::ShaderModuleId>,
++    messages: Vec<CompilationMessage>,
+ }
+ impl Drop for WGPUShaderModuleImpl {
+     fn drop(&mut self) {
+@@ -2852,6 +2859,35 @@ pub unsafe extern "C" fn wgpuDeviceCreateSampler(
+     }))
+ }
+ 
++// CodeBrix (patches/0023): the code of the WGPUShaderSourceGLSL in a shader descriptor's chain.
++#[cfg(feature = "glsl")]
++unsafe fn glsl_source<'a>(mut next: *mut native::WGPUChainedStruct) -> &'a str {
++    while let Some(link) = next.as_ref() {
++        if link.sType == native::WGPUSType_ShaderSourceGLSL {
++            let source = &*(next as *const native::WGPUShaderSourceGLSL);
++            return string_view_into_str(source.code).unwrap_or("");
++        }
++        next = link.next;
++    }
++    ""
++}
++
++// CodeBrix (patches/0023): the compilation messages of a failed shader creation. Every failure gives
++// at least one: a module without messages is one that compiled.
++fn compilation_messages(cause: &wgc::pipeline::CreateShaderModuleError) -> Vec<CompilationMessage> {
++    use wgc::pipeline::CreateShaderModuleError;
++    let location = match cause {
++        #[cfg(feature = "wgsl")]
++        CreateShaderModuleError::Parsing(e) => e.inner.location(&e.source),
++        CreateShaderModuleError::Validation(e) => e.inner.location(&e.source),
++        _ => None,
++    };
++    vec![CompilationMessage {
++        message: cause.to_string(),
++        location,
++    }]
++}
++
+ unsafe fn create_shader_module_impl(
+     device: native::WGPUDevice,
+     descriptor: Option<&native::WGPUShaderModuleDescriptor>,
+@@ -2874,11 +2910,44 @@ unsafe fn create_shader_module_impl(
+     ) {
+         Ok(source) => source,
+         Err(cause) => {
++            // CodeBrix (patches/0023): keep the messages, and give the module the id of a shader
++            // wgpu-core refuses, so that using it is a validation error, as it is for a WGSL module
++            // that failed. Without an id, pipeline creation ended the process.
++            let messages = match &cause {
++                #[cfg(feature = "glsl")]
++                conv::ShaderParseError::Glsl(errors) => {
++                    let code = glsl_source(descriptor.nextInChain);
++                    errors
++                        .errors
++                        .iter()
++                        .map(|e| CompilationMessage {
++                            message: e.to_string(),
++                            location: e
++                                .meta
++                                .to_range()
++                                .filter(|range| code.get(range.clone()).is_some())
++                                .and_then(|_| e.location(code)),
++                        })
++                        .collect()
++                }
++                #[allow(unreachable_patterns)]
++                cause => vec![CompilationMessage {
++                    message: cause.to_string(),
++                    location: None,
++                }],
++            };
++            let desc = wgc::pipeline::ShaderModuleDescriptor {
++                label: desc_label.clone(),
++                runtime_checks,
++            };
++            let invalid = wgc::pipeline::ShaderModuleSource::Wgsl(Cow::Borrowed("invalid"));
++            let (id, _) = context.device_create_shader_module(device_id, &desc, invalid, None);
+             handle_error(error_sink, cause, desc_label, fn_ident);
+ 
+             return Arc::into_raw(Arc::new(WGPUShaderModuleImpl {
+                 context: context.clone(),
+-                id: None,
++                id: Some(id),
++                messages,
+             }));
+         }
+     };
+@@ -2887,16 +2956,19 @@ unsafe fn create_shader_module_impl(
+         label: desc_label,
+         runtime_checks,
+     };
++    let mut messages = Vec::new();
+ 
+     let (shader_module_id, error) =
+         context.device_create_shader_module(device_id, &desc, source, None);
+     if let Some(cause) = error {
++        messages = compilation_messages(&cause);
+         handle_error(error_sink, cause, desc.label, fn_ident);
+     }
+ 
+     Arc::into_raw(Arc::new(WGPUShaderModuleImpl {
+         context: context.clone(),
+         id: Some(shader_module_id),
++        messages,
+     }))
+ }
+ 
+@@ -4471,6 +4543,43 @@ pub unsafe extern "C" fn wgpuSamplerRelease(sampler: native::WGPUSampler) {
+ 
+ // ShaderModule methods
+ 
++// CodeBrix (patches/0023): not implemented upstream. The callback runs before this function returns.
++#[no_mangle]
++pub unsafe extern "C" fn wgpuShaderModuleGetCompilationInfo(
++    shader_module: native::WGPUShaderModule,
++    callback_info: native::WGPUCompilationInfoCallbackInfo,
++) -> native::WGPUFuture {
++    let shader_module = shader_module.as_ref().expect("invalid shader module");
++    let callback = callback_info.callback.expect("invalid callback");
++
++    let messages = shader_module
++        .messages
++        .iter()
++        .map(|m| native::WGPUCompilationMessage {
++            nextInChain: std::ptr::null_mut(),
++            message: str_into_string_view(&m.message),
++            type_: native::WGPUCompilationMessageType_Error,
++            lineNum: m.location.map_or(0, |l| l.line_number as u64),
++            linePos: m.location.map_or(0, |l| l.line_position as u64),
++            offset: m.location.map_or(0, |l| l.offset as u64),
++            length: m.location.map_or(0, |l| l.length as u64),
++        })
++        .collect::<Vec<_>>();
++    let info = native::WGPUCompilationInfo {
++        nextInChain: std::ptr::null_mut(),
++        messageCount: messages.len(),
++        messages: messages.as_ptr(),
++    };
++    callback(
++        native::WGPUCompilationInfoRequestStatus_Success,
++        &info,
++        callback_info.userdata1,
++        callback_info.userdata2,
++    );
++
++    NULL_FUTURE
++}
++
+ #[no_mangle]
+ pub unsafe extern "C" fn wgpuShaderModuleAddRef(shader_module: native::WGPUShaderModule) {
+     assert!(!shader_module.is_null(), "invalid shader module");
+@@ -4999,7 +5108,9 @@ pub unsafe extern "C" fn wgpuDeviceCreateShaderModuleSpirV(
+ 
+     let (shader_module_id, error) =
+         context.device_create_shader_module_passthrough(device_id, &desc, None);
++    let mut messages = Vec::new();
+     if let Some(cause) = error {
++        messages = compilation_messages(&cause);
+         handle_error(
+             error_sink,
+             cause,
+@@ -5011,6 +5122,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateShaderModuleSpirV(
+     Arc::into_raw(Arc::new(WGPUShaderModuleImpl {
+         context: context.clone(),
+         id: Some(shader_module_id),
++        messages,
+     }))
+ }
+ 
+--- a/wgpu-native/src/unimplemented.rs
++++ b/wgpu-native/src/unimplemented.rs
+@@ -114,14 +114,6 @@ pub extern "C" fn wgpuSamplerSetLabel(
+ ) {
+ }
+ 
+-#[no_mangle]
+-pub extern "C" fn wgpuShaderModuleGetCompilationInfo(
+-    _shader_module: native::WGPUShaderModule,
+-    _callback: native::WGPUCompilationInfoCallbackInfo,
+-) -> native::WGPUFuture {
+-    unimplemented!();
+-}
+-
+ #[no_mangle]
+ pub extern "C" fn wgpuShaderModuleSetLabel(
+     _shader_module: native::WGPUShaderModule,

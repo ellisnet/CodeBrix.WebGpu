@@ -1,0 +1,236 @@
+CodeBrix patch 0019 - functions the engine cannot implement fail instead of aborting
+(wgpu-native/src/unimplemented.rs)
+
+WHAT: every function here was unimplemented!(), a process abort at the C boundary. Now
+  * the wgpu...SetLabel functions do nothing: wgpu-core fixes a label when the object is created;
+  * wgpuInstanceWaitAny returns WGPUWaitStatus_Error and wgpuDeviceGetLostFuture the null future, and both
+    log: wgpu-native has no futures (every asynchronous function returns the null future);
+  * wgpuExternalTextureAddRef / Release log and do nothing: no function creates an external texture;
+  * wgpuTextureGetTextureBindingViewDimension returns WGPUTextureViewDimension_Undefined, which is
+    WebGPU's answer on a core device; the value exists for compatibility-mode devices only.
+The functions of this file that can be implemented are in patches 0020 to 0023.
+WHY: webgpu.h gives each of them a way to say no; an abort cannot be caught by the caller.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/unimplemented.rs
++++ b/wgpu-native/src/unimplemented.rs
+@@ -1,5 +1,9 @@
+ use crate::native;
+ 
++// CodeBrix (patches/0019): nothing in this file ends the process any more. The SetLabel functions do
++// nothing: wgpu-core fixes a label when it creates the object (the descriptors' `label`). A function
++// the engine cannot answer returns the failure value webgpu.h gives it, and logs.
++
+ #[no_mangle]
+ pub extern "C" fn wgpuGetProcAddress(_proc_name: native::WGPUStringView) -> native::WGPUProc {
+     unimplemented!();
+@@ -10,7 +14,6 @@ pub extern "C" fn wgpuBindGroupSetLabel(
+     _bind_group: native::WGPUBindGroup,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -18,7 +21,6 @@ pub extern "C" fn wgpuBindGroupLayoutSetLabel(
+     _bind_group_layout: native::WGPUBindGroupLayout,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -28,7 +30,6 @@ pub extern "C" fn wgpuBufferGetMapState(_buffer: native::WGPUBuffer) -> native::
+ 
+ #[no_mangle]
+ pub extern "C" fn wgpuBufferSetLabel(_buffer: native::WGPUBuffer, _label: native::WGPUStringView) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -36,7 +37,6 @@ pub extern "C" fn wgpuCommandBufferSetLabel(
+     _command_buffer: native::WGPUCommandBuffer,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -44,7 +44,6 @@ pub extern "C" fn wgpuCommandEncoderSetLabel(
+     _command_encoder: native::WGPUCommandEncoder,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -52,7 +51,6 @@ pub extern "C" fn wgpuComputePassEncoderSetLabel(
+     _compute_pass_encoder: native::WGPUComputePassEncoder,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -60,7 +58,6 @@ pub extern "C" fn wgpuComputePipelineSetLabel(
+     _compute_pipeline: native::WGPUComputePipeline,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -91,12 +88,13 @@ pub extern "C" fn wgpuDeviceGetAdapterInfo(
+ 
+ #[no_mangle]
+ pub extern "C" fn wgpuDeviceGetLostFuture(_device: native::WGPUDevice) -> native::WGPUFuture {
+-    unimplemented!();
++    // This engine has no futures: every asynchronous function returns the null future.
++    log::error!("wgpuDeviceGetLostFuture: this engine has no futures; returning the null future");
++    native::WGPUFuture { id: 0 }
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn wgpuDeviceSetLabel(_device: native::WGPUDevice, _label: native::WGPUStringView) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -120,7 +118,6 @@ pub extern "C" fn wgpuPipelineLayoutSetLabel(
+     _pipeline_layout: native::WGPUPipelineLayout,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -128,12 +125,10 @@ pub extern "C" fn wgpuQuerySetSetLabel(
+     _query_set: native::WGPUQuerySet,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn wgpuQueueSetLabel(_queue: native::WGPUQueue, _label: native::WGPUStringView) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -141,7 +136,6 @@ pub extern "C" fn wgpuRenderBundleSetLabel(
+     _render_bundle: native::WGPURenderBundle,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -149,7 +143,6 @@ pub extern "C" fn wgpuRenderBundleEncoderSetLabel(
+     _render_bundle_encoder: native::WGPURenderBundleEncoder,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -157,7 +150,6 @@ pub extern "C" fn wgpuRenderPassEncoderSetLabel(
+     _render_pass_encoder: native::WGPURenderPassEncoder,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -165,7 +157,6 @@ pub extern "C" fn wgpuRenderPipelineSetLabel(
+     _render_pipeline: native::WGPURenderPipeline,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -173,7 +164,6 @@ pub extern "C" fn wgpuSamplerSetLabel(
+     _sampler: native::WGPUSampler,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -189,7 +179,6 @@ pub extern "C" fn wgpuShaderModuleSetLabel(
+     _shader_module: native::WGPUShaderModule,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -204,7 +193,6 @@ pub extern "C" fn wgpuSurfaceSetLabel(
+     _surface: native::WGPUSurface,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -212,7 +200,6 @@ pub extern "C" fn wgpuTextureSetLabel(
+     _texture: native::WGPUTexture,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -220,7 +207,6 @@ pub extern "C" fn wgpuTextureViewSetLabel(
+     _texture_view: native::WGPUTextureView,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+@@ -230,7 +216,13 @@ pub extern "C" fn wgpuInstanceWaitAny(
+     _futures: *mut native::WGPUFutureWaitInfo,
+     _timeout_ns: u64,
+ ) -> native::WGPUWaitStatus {
+-    unimplemented!();
++    // This engine has no futures (every asynchronous function returns the null future), so no wait
++    // can be valid.
++    log::error!(
++        "wgpuInstanceWaitAny: this engine has no futures; pump wgpuInstanceProcessEvents or \
++         wgpuDevicePoll instead"
++    );
++    native::WGPUWaitStatus_Error
+ }
+ 
+ #[no_mangle]
+@@ -238,22 +230,24 @@ pub extern "C" fn wgpuExternalTextureSetLabel(
+     _external_texture: native::WGPUExternalTexture,
+     _label: native::WGPUStringView,
+ ) {
+-    unimplemented!();
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn wgpuExternalTextureAddRef(_external_texture: native::WGPUExternalTexture) {
+-    unimplemented!();
++    // No function of this engine creates an external texture, so there is no handle to count.
++    log::error!("wgpuExternalTextureAddRef: this engine has no external textures");
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn wgpuExternalTextureRelease(_external_texture: native::WGPUExternalTexture) {
+-    unimplemented!();
++    log::error!("wgpuExternalTextureRelease: this engine has no external textures");
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn wgpuTextureGetTextureBindingViewDimension(
+     _texture: native::WGPUTexture,
+ ) -> native::WGPUTextureViewDimension {
+-    unimplemented!("Blocked on wgpu-core support: https://github.com/gfx-rs/wgpu/issues/7428");
++    // The dimension belongs to WebGPU's compatibility mode; on a core device, the only kind this
++    // engine makes, WebGPU defines it as undefined.
++    native::WGPUTextureViewDimension_Undefined
+ }

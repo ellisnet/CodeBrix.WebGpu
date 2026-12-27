@@ -1,0 +1,258 @@
+CodeBrix patch 0034 - subgroupElect (naga: WGSL front end, validator, every back end)
+
+WHAT: adds WGSL's subgroupElect(): true for the active invocation of the subgroup with the lowest subgroup
+invocation id. OpGroupNonUniformElect in SPIR-V, simd_is_first() in MSL, WaveIsFirstLane() in HLSL,
+subgroupElect() in GLSL. In the IR it is one more SubgroupOperation of SubgroupCollectiveOperation, so no
+other pass has to know about it.
+WHY: the function is part of the standard's subgroups; naga did not know it.
+UPSTREAM: no fix exists: gfx-rs/wgpu issue 6042 is open (read 2026-12-27). CodeBrix's own change.
+
+--- a/naga/src/back/dot/mod.rs
++++ b/naga/src/back/dot/mod.rs
+@@ -350,6 +350,9 @@
+                         (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Xor) => {
+                             "SubgroupXor"
+                         }
++                        (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Elect) => {
++                            "SubgroupElect"
++                        }
+                         (
+                             crate::CollectiveOperation::ExclusiveScan,
+                             crate::SubgroupOperation::Add,
+--- a/naga/src/back/glsl/writer.rs
++++ b/naga/src/back/glsl/writer.rs
+@@ -2172,6 +2172,9 @@
+                     (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Xor) => {
+                         write!(self.out, "subgroupXor(")?
+                     }
++                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Elect) => {
++                        write!(self.out, "subgroupElect(")?
++                    }
+                     (crate::CollectiveOperation::ExclusiveScan, crate::SubgroupOperation::Add) => {
+                         write!(self.out, "subgroupExclusiveAdd(")?
+                     }
+@@ -2186,7 +2189,9 @@
+                     }
+                     _ => unimplemented!(),
+                 }
+-                self.write_expr(argument, ctx)?;
++                if op != crate::SubgroupOperation::Elect {
++                    self.write_expr(argument, ctx)?;
++                }
+                 writeln!(self.out, ");")?;
+             }
+             Statement::SubgroupGather {
+--- a/naga/src/back/hlsl/writer.rs
++++ b/naga/src/back/hlsl/writer.rs
+@@ -2747,6 +2747,9 @@
+                     (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Xor) => {
+                         write!(self.out, "WaveActiveBitXor(")?
+                     }
++                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Elect) => {
++                        write!(self.out, "WaveIsFirstLane(")?
++                    }
+                     (crate::CollectiveOperation::ExclusiveScan, crate::SubgroupOperation::Add) => {
+                         write!(self.out, "WavePrefixSum(")?
+                     }
+@@ -2763,7 +2766,9 @@
+                     }
+                     _ => unimplemented!(),
+                 }
+-                self.write_expr(module, argument, func_ctx)?;
++                if op != crate::SubgroupOperation::Elect {
++                    self.write_expr(module, argument, func_ctx)?;
++                }
+                 writeln!(self.out, ");")?;
+             }
+             Statement::SubgroupGather {
+--- a/naga/src/back/msl/writer.rs
++++ b/naga/src/back/msl/writer.rs
+@@ -4230,6 +4230,9 @@
+                         (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Xor) => {
+                             write!(self.out, "{NAMESPACE}::simd_xor(")?
+                         }
++                        (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Elect) => {
++                            write!(self.out, "{NAMESPACE}::simd_is_first(")?
++                        }
+                         (
+                             crate::CollectiveOperation::ExclusiveScan,
+                             crate::SubgroupOperation::Add,
+@@ -4248,7 +4251,9 @@
+                         ) => write!(self.out, "{NAMESPACE}::simd_prefix_inclusive_product(")?,
+                         _ => unimplemented!(),
+                     }
+-                    self.put_expression(argument, &context.expression, true)?;
++                    if op != crate::SubgroupOperation::Elect {
++                        self.put_expression(argument, &context.expression, true)?;
++                    }
+                     writeln!(self.out, ");")?;
+                 }
+                 crate::Statement::SubgroupGather {
+--- a/naga/src/back/spv/instructions.rs
++++ b/naga/src/back/spv/instructions.rs
+@@ -1202,6 +1202,19 @@
+ 
+         instruction
+     }
++    // CodeBrix (patches/0034)
++    pub(super) fn group_non_uniform_elect(
++        result_type_id: Word,
++        id: Word,
++        exec_scope_id: Word,
++    ) -> Self {
++        let mut instruction = Self::new(Op::GroupNonUniformElect);
++        instruction.set_type(result_type_id);
++        instruction.set_result(id);
++        instruction.add_operand(exec_scope_id);
++
++        instruction
++    }
+     pub(super) fn group_non_uniform_broadcast_first(
+         result_type_id: Word,
+         id: Word,
+--- a/naga/src/back/spv/subgroup.rs
++++ b/naga/src/back/spv/subgroup.rs
+@@ -48,6 +48,21 @@
+                     &[spirv::Capability::GroupNonUniformVote],
+                 )?;
+             }
++            // CodeBrix (patches/0034)
++            sg::Elect => {
++                self.writer
++                    .require_any("GroupNonUniform", &[spirv::Capability::GroupNonUniform])?;
++                let result_type_id = self.get_expression_type_id(&self.fun_info[result].ty);
++                let exec_scope_id = self.get_index_constant(spirv::Scope::Subgroup as u32);
++                let id = self.gen_id();
++                block.body.push(Instruction::group_non_uniform_elect(
++                    result_type_id,
++                    id,
++                    exec_scope_id,
++                ));
++                self.cached[result] = id;
++                return Ok(());
++            }
+             _ => {
+                 self.writer.require_any(
+                     "GroupNonUniformArithmetic",
+@@ -71,7 +86,7 @@
+         let spirv_op = match (scalar.kind, *op) {
+             (sk::Bool, sg::All) if is_scalar => spirv::Op::GroupNonUniformAll,
+             (sk::Bool, sg::Any) if is_scalar => spirv::Op::GroupNonUniformAny,
+-            (_, sg::All | sg::Any) => unimplemented!(),
++            (_, sg::All | sg::Any | sg::Elect) => unimplemented!(),
+ 
+             (sk::Sint | sk::Uint, sg::Add) => spirv::Op::GroupNonUniformIAdd,
+             (sk::Float, sg::Add) => spirv::Op::GroupNonUniformFAdd,
+--- a/naga/src/back/wgsl/writer.rs
++++ b/naga/src/back/wgsl/writer.rs
+@@ -1089,6 +1089,9 @@
+                     (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Xor) => {
+                         write!(self.out, "subgroupXor(")?
+                     }
++                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Elect) => {
++                        write!(self.out, "subgroupElect(")?
++                    }
+                     (crate::CollectiveOperation::ExclusiveScan, crate::SubgroupOperation::Add) => {
+                         write!(self.out, "subgroupExclusiveAdd(")?
+                     }
+@@ -1103,7 +1106,9 @@
+                     }
+                     _ => unimplemented!(),
+                 }
+-                self.write_expr(module, argument, func_ctx)?;
++                if op != crate::SubgroupOperation::Elect {
++                    self.write_expr(module, argument, func_ctx)?;
++                }
+                 writeln!(self.out, ");")?;
+             }
+             Statement::SubgroupGather {
+--- a/naga/src/front/wgsl/lower/mod.rs
++++ b/naga/src/front/wgsl/lower/mod.rs
+@@ -3654,6 +3654,32 @@
+                         MustUse::No,
+                     )
+                 }
++                // CodeBrix (patches/0034)
++                "subgroupElect" => {
++                    ctx.prepare_args(arguments, 0, function_span).finish()?;
++
++                    let argument = ctx.append_expression(
++                        ir::Expression::Literal(ir::Literal::Bool(true)),
++                        function_span,
++                    )?;
++                    let ty = ctx.register_type(argument)?;
++
++                    let result = ctx.interrupt_emitter(
++                        ir::Expression::SubgroupOperationResult { ty },
++                        function_span,
++                    )?;
++                    let rctx = ctx.runtime_expression_ctx(function_span)?;
++                    rctx.block.push(
++                        ir::Statement::SubgroupCollectiveOperation {
++                            op: ir::SubgroupOperation::Elect,
++                            collective_op: ir::CollectiveOperation::Reduce,
++                            argument,
++                            result,
++                        },
++                        function_span,
++                    );
++                    return Ok(Some((result, MustUse::Yes)));
++                }
+                 "subgroupBallot" => {
+                     let mut args = ctx.prepare_args(arguments, 0, function_span);
+                     let predicate = if arguments.len() == 1 {
+--- a/naga/src/ir/mod.rs
++++ b/naga/src/ir/mod.rs
+@@ -1558,6 +1558,9 @@
+     And = 6,
+     Or = 7,
+     Xor = 8,
++    /// CodeBrix (patches/0034): whether this invocation is the active one with the lowest subgroup
++    /// invocation id. Its argument means nothing: a `true` that gives the result its type.
++    Elect = 9,
+ }
+ 
+ #[derive(Clone, Copy, Debug, Hash, Eq, Ord, PartialEq, PartialOrd)]
+--- a/naga/src/valid/function.rs
++++ b/naga/src/valid/function.rs
+@@ -666,7 +666,7 @@
+         use crate::ScalarKind as sk;
+         use crate::SubgroupOperation as sg;
+         match (scalar.kind, *op) {
+-            (sk::Bool, sg::All | sg::Any) if is_scalar => {}
++            (sk::Bool, sg::All | sg::Any | sg::Elect) if is_scalar => {}
+             (sk::Sint | sk::Uint | sk::Float, sg::Add | sg::Mul | sg::Min | sg::Max) => {}
+             (sk::Sint | sk::Uint, sg::And | sg::Or | sg::Xor) => {}
+ 
+@@ -690,7 +690,8 @@
+                 | sg::Max
+                 | sg::And
+                 | sg::Or
+-                | sg::Xor,
++                | sg::Xor
++                | sg::Elect,
+             ) => {}
+             (co::InclusiveScan | co::ExclusiveScan, sg::Add | sg::Mul) => {}
+ 
+--- a/naga/src/valid/mod.rs
++++ b/naga/src/valid/mod.rs
+@@ -252,9 +252,8 @@
+     #[cfg_attr(feature = "deserialize", derive(serde::Deserialize))]
+     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+     pub struct SubgroupOperationSet: u8 {
+-        /// Barriers
+-        // Possibly elections, when that is supported.
+-        // https://github.com/gfx-rs/wgpu/issues/6042#issuecomment-3272603431
++        /// Barriers, elections
++        // CodeBrix (patches/0034): and elections, which HLSL/DX12 supports too.
+         // Contrary to what the name "basic" suggests, HLSL/DX12 support the
+         // other subgroup operations, but do not support subgroup barriers.
+         const BASIC = 1 << 0;
+@@ -283,6 +282,7 @@
+         use SubgroupOperationSet as S;
+         match *self {
+             Self::All | Self::Any => S::VOTE,
++            Self::Elect => S::BASIC,
+             Self::Add | Self::Mul | Self::Min | Self::Max | Self::And | Self::Or | Self::Xor => {
+                 S::ARITHMETIC
+             }

@@ -130,6 +130,7 @@ public sealed unsafe partial class GraphicsFrame
     /// <param name="destination">The texture (needs <see cref="TextureUsage.CopyDst" />).</param>
     /// <param name="region">The region.</param>
     /// <param name="pixels">Width x height texels in the texture's byte order, tightly packed.</param>
+    /// <exception cref="GraphicsException">WebGPU rejected the staging buffer, or the device is lost.</exception>
     public void UploadTexture(GpuTexture destination, TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         ArgumentNullException.ThrowIfNull(destination);
@@ -140,9 +141,9 @@ public sealed unsafe partial class GraphicsFrame
         if (pixels.Length != tightRow * region.Height) throw new ArgumentException("The region needs " + (tightRow * region.Height) + " bytes; got " + pixels.Length + ".", nameof(pixels));
         int alignedRow = TextureCopyLayout.AlignedBytesPerRow(region.Width, destination.Format);
         GpuBuffer staging = Context.CreateMappedBuffer((ulong)alignedRow * (ulong)region.Height, BufferUsage.CopySrc, "upload staging");
+        KeepUntilSubmitted(staging);
         TextureCopyLayout.PackRows(pixels, tightRow, region.Height, staging.GetMappedRange(0), alignedRow);
         staging.Unmap();
-        KeepUntilSubmitted(staging);
         CopyBufferToTexture(staging, 0, alignedRow, destination, region);
     }
 
@@ -205,12 +206,15 @@ public sealed unsafe partial class GraphicsFrame
         ThrowIfClosed();
         CheckQuery(querySet, queryIndex, QueryType.Timestamp);
         if (!Context.HasFeature(NativeFeature.TimestampQueryInsideEncoders)) throw new InvalidOperationException("Timestamps between commands need the native feature NativeFeature.TimestampQueryInsideEncoders; use pass timestamps (RenderPassOptions.Timestamps) otherwise.");
-        Native.WebGpu.CommandEncoderWriteTimestamp(Encoder, querySet.Handle, queryIndex);
+        RecordQuery(querySet, queryIndex);
+        Native.WebGpu.CommandEncoderWriteTimestamp(Encoder, querySet.NativeHandle, queryIndex);
     }
 
     /// <summary>
     /// Records the resolve of a range of queries into a buffer as 64-bit values (<see cref="GpuQuerySet.ValuesPerQuery" />
-    /// per query). Make the buffer with <see cref="GraphicsContext.CreateQueryResolveBuffer" />.
+    /// per query). Make the buffer with <see cref="GraphicsContext.CreateQueryResolveBuffer" />. A query that nothing has
+    /// written yet gives 0, as WebGPU says; that needs <see cref="BufferUsage.CopyDst" /> on the buffer, which every
+    /// buffer this library creates for resolving has.
     /// </summary>
     /// <param name="querySet">The query set.</param>
     /// <param name="firstQuery">The first query.</param>
@@ -229,7 +233,47 @@ public sealed unsafe partial class GraphicsFrame
         if (destinationOffset % 256 != 0) throw new ArgumentOutOfRangeException(nameof(destinationOffset), "The offset must be a multiple of 256.");
         ulong bytes = (ulong)queryCount * (ulong)querySet.ValuesPerQuery * 8;
         if (destinationOffset + bytes > destination.Size) throw new ArgumentOutOfRangeException(nameof(destination), bytes + " bytes at offset " + destinationOffset + " overrun the " + destination.Size + "-byte buffer.");
-        Native.WebGpu.CommandEncoderResolveQuerySet(Encoder, querySet.Handle, firstQuery, queryCount, destination.Handle, destinationOffset);
+        uint end = firstQuery + queryCount;
+        uint written = firstQuery;
+        while (written < end && querySet.IsRecorded(written)) written++;
+        if (written == end) Native.WebGpu.CommandEncoderResolveQuerySet(Encoder, querySet.NativeHandle, firstQuery, queryCount, destination.Handle, destinationOffset);
+        else ResolveAroundUnwrittenQueries(querySet, firstQuery, end, destination, destinationOffset);
+    }
+
+    // The engine copies the results with "wait until available" and never resets a query that nothing writes, which
+    // Vulkan leaves undefined: on some drivers the GPU then waits until the kernel ends the job, 20 seconds later. So
+    // only the written queries are resolved, and the others are zeroed here.
+    private void ResolveAroundUnwrittenQueries(GpuQuerySet querySet, uint firstQuery, uint end, GpuBuffer destination, ulong destinationOffset)
+    {
+        if ((destination.Usage & BufferUsage.CopyDst) == 0) throw new ArgumentException("Some of the queries have never been written; the destination needs BufferUsage.CopyDst so that they can be zeroed.", nameof(destination));
+        ulong stride = (ulong)querySet.ValuesPerQuery * 8;
+        uint start = firstQuery;
+        while (start < end)
+        {
+            bool written = querySet.IsRecorded(start);
+            uint next = start + 1;
+            while (next < end && querySet.IsRecorded(next) == written) next++;
+            ulong offset = destinationOffset + ((start - firstQuery) * stride);
+            ulong size = (next - start) * stride;
+            if (!written)
+            {
+                ClearBuffer(destination, offset, size);
+            }
+            else if (offset % 256 == 0)
+            {
+                Native.WebGpu.CommandEncoderResolveQuerySet(Encoder, querySet.NativeHandle, start, next - start, destination.Handle, offset);
+            }
+            else
+            {
+                // WebGPU resolves to multiples of 256 bytes only.
+                GpuBuffer aligned = Context.CreateBuffer(size, BufferUsage.QueryResolve, "query resolve");
+                KeepUntilSubmitted(aligned);
+                Native.WebGpu.CommandEncoderResolveQuerySet(Encoder, querySet.NativeHandle, start, next - start, aligned.Handle, 0);
+                CopyBuffer(aligned, 0, destination, offset, size);
+            }
+
+            start = next;
+        }
     }
 
     /// <summary>Opens a named debug group (shown by graphics debuggers) around the following commands; close it with <see cref="PopDebugGroup" />.</summary>

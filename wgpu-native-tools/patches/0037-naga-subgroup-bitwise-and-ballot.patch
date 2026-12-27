@@ -1,0 +1,94 @@
+CodeBrix patch 0037 - subgroupAnd / Or / Xor of signed integers in HLSL, wide ballots in MSL (naga:
+back/hlsl/writer.rs, back/msl/writer.rs)
+
+WHAT: the HLSL functions WaveActiveBitAnd, WaveActiveBitOr and WaveActiveBitXor are given unsigned integers,
+and their result is converted back; for unsigned arguments the text is unchanged. subgroupBallot in MSL gives
+the upper 32 bits of Metal's 64-bit vote as the y component; they were dropped.
+WHY: the DirectX compiler defines the three functions for unsigned integers only (utils/hct/
+gen_intrin_main.txt: uint_only), and the WGSL standard has them for i32 too. Metal allows subgroups of 64
+threads, and the standard puts the invocations 32 to 63 into y.
+UPSTREAM: gfx-rs/wgpu trunk has the same MSL text (read 2026-12-27); for HLSL no fix exists.
+CodeBrix's own change.
+
+--- a/naga/src/back/hlsl/writer.rs
++++ b/naga/src/back/hlsl/writer.rs
+@@ -2773,6 +2773,43 @@
+                 write!(self.out, " {name} = ")?;
+                 self.named_expressions.insert(result, name);
+ 
++                // CodeBrix (patches/0037): WaveActiveBitAnd, WaveActiveBitOr and WaveActiveBitXor are
++                // defined for unsigned integers only.
++                let unsigned = match (op, func_ctx.resolve_type(argument, &module.types)) {
++                    (
++                        crate::SubgroupOperation::And
++                        | crate::SubgroupOperation::Or
++                        | crate::SubgroupOperation::Xor,
++                        &TypeInner::Scalar(scalar),
++                    ) if scalar.kind == ScalarKind::Sint => {
++                        let kind = ScalarKind::Uint;
++                        Some((
++                            TypeInner::Scalar(scalar),
++                            TypeInner::Scalar(Scalar { kind, ..scalar }),
++                        ))
++                    }
++                    (
++                        crate::SubgroupOperation::And
++                        | crate::SubgroupOperation::Or
++                        | crate::SubgroupOperation::Xor,
++                        &TypeInner::Vector { size, scalar },
++                    ) if scalar.kind == ScalarKind::Sint => {
++                        let kind = ScalarKind::Uint;
++                        Some((
++                            TypeInner::Vector { size, scalar },
++                            TypeInner::Vector {
++                                size,
++                                scalar: Scalar { kind, ..scalar },
++                            },
++                        ))
++                    }
++                    _ => None,
++                };
++                if let Some((ref signed, _)) = unsigned {
++                    self.write_value_type(module, signed)?;
++                    write!(self.out, "(")?;
++                }
++
+                 match (collective_op, op) {
+                     (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::All) => {
+                         write!(self.out, "WaveActiveAllTrue(")?
+@@ -2820,7 +2857,12 @@
+                     }
+                     _ => unimplemented!(),
+                 }
+-                if op != crate::SubgroupOperation::Elect {
++                if let Some((_, ref unsigned)) = unsigned {
++                    self.write_value_type(module, unsigned)?;
++                    write!(self.out, "(")?;
++                    self.write_expr(module, argument, func_ctx)?;
++                    write!(self.out, "))")?;
++                } else if op != crate::SubgroupOperation::Elect {
+                     self.write_expr(module, argument, func_ctx)?;
+                 }
+                 writeln!(self.out, ");")?;
+--- a/naga/src/back/msl/writer.rs
++++ b/naga/src/back/msl/writer.rs
+@@ -4181,16 +4181,17 @@
+                     let name = self.namer.call("");
+                     self.start_baking_expression(result, &context.expression, &name)?;
+                     self.named_expressions.insert(result, name);
++                    // CodeBrix (patches/0037): the vote has 64 bits; the upper half is the y component.
+                     write!(
+                         self.out,
+-                        "{NAMESPACE}::uint4((uint64_t){NAMESPACE}::simd_ballot("
++                        "{NAMESPACE}::uint4(as_type<{NAMESPACE}::uint2>((uint64_t){NAMESPACE}::simd_ballot("
+                     )?;
+                     if let Some(predicate) = predicate {
+                         self.put_expression(predicate, &context.expression, true)?;
+                     } else {
+                         write!(self.out, "true")?;
+                     }
+-                    writeln!(self.out, "), 0, 0, 0);")?;
++                    writeln!(self.out, ")), 0u, 0u);")?;
+                 }
+                 crate::Statement::SubgroupCollectiveOperation {
+                     op,

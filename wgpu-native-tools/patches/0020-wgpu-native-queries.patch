@@ -1,0 +1,250 @@
+CodeBrix patch 0020 - adapter info of a device, instance and WGSL features (wgpu-native/src/lib.rs,
+unimplemented.rs)
+
+WHAT: implements what was unimplemented!() (a process abort):
+  * wgpuDeviceGetAdapterInfo: the device keeps its adapter's information from its creation. It and
+    wgpuAdapterGetInfo share one function, which also fills subgroupMinSize / subgroupMaxSize (left
+    untouched before).
+  * wgpuGetInstanceFeatures, wgpuHasInstanceFeature: ShaderSourceSPIRV and MultipleDevicesPerAdapter, which
+    every instance of this engine has. TimedWaitAny is not there.
+  * wgpuInstanceGetWGSLLanguageFeatures, wgpuInstanceHasWGSLLanguageFeature: the language extensions naga
+    implements; a constant assertion fails the build when naga's list grows. The Rust signatures now match
+    webgpu.h (no result, and WGPUBool instead of a one-byte bool).
+  * the two FreeMembers functions free nothing: both lists are static.
+wgpuCreateInstance logs and returns NULL when asked for timed waits (it aborted) or for an instance feature
+that is not in the list (it was ignored). wgpuGetProcAddress is removed from unimplemented.rs:
+codebrix-wgpu/src/codebrix.rs exports it, over the generated table of all exports.
+WHY: these are plain questions; the answers are known.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -180,6 +180,8 @@ pub struct WGPUDeviceImpl {
+     id: id::DeviceId,
+     queue: Arc<QueueId>,
+     error_sink: ErrorSink,
++    // CodeBrix (patches/0020): for wgpuDeviceGetAdapterInfo.
++    adapter_info: wgt::AdapterInfo,
+ }
+ impl Drop for WGPUDeviceImpl {
+     fn drop(&mut self) {
+@@ -741,10 +743,18 @@ pub unsafe extern "C" fn wgpuCreateInstance(
+     let instance_desc = match descriptor {
+         Some(descriptor) => {
+             // Timed WaitAny is expressed ONLY via instance limits now
++            // CodeBrix (patches/0020): a request this engine cannot meet returns NULL and logs
++            // (timed waits ended the process, required features were not looked at).
+             if !descriptor.requiredLimits.is_null()
+                 && (*descriptor.requiredLimits).timedWaitAnyMaxCount > 0
+             {
+-                panic!("Unsupported timed WaitAny features specified");
++                log::error!("wgpuCreateInstance: timed waits (timedWaitAnyMaxCount) are not supported");
++                return std::ptr::null();
++            }
++            let required = make_slice(descriptor.requiredFeatures, descriptor.requiredFeatureCount);
++            if let Some(feature) = required.iter().find(|f| !INSTANCE_FEATURES.contains(f)) {
++                log::error!("wgpuCreateInstance: instance feature 0x{feature:08X} is not supported");
++                return std::ptr::null();
+             }
+ 
+             follow_chain!(map_instance_descriptor(
+@@ -772,25 +782,70 @@ pub unsafe extern "C" fn wgpuGetInstanceLimits(
+     native::WGPUStatus_Success
+ }
+ 
++// CodeBrix (patches/0020): the instance and WGSL language features of this engine. Every instance has
++// them all, requested or not. Both lists are static, so their FreeMembers functions free nothing.
++static INSTANCE_FEATURES: [native::WGPUInstanceFeatureName; 2] = [
++    native::WGPUInstanceFeatureName_ShaderSourceSPIRV,
++    native::WGPUInstanceFeatureName_MultipleDevicesPerAdapter,
++];
++
++// naga's ImplementedLanguageExtension::VARIANTS.
++static WGSL_LANGUAGE_FEATURES: [native::WGPUWGSLLanguageFeatureName; 3] = [
++    native::WGPUWGSLLanguageFeatureName_ReadonlyAndReadwriteStorageTextures,
++    native::WGPUWGSLLanguageFeatureName_Packed4x8IntegerDotProduct,
++    native::WGPUWGSLLanguageFeatureName_PointerCompositeAccess,
++];
++const _: () = assert!(
++    naga::front::wgsl::ImplementedLanguageExtension::VARIANTS.len() == WGSL_LANGUAGE_FEATURES.len()
++);
++
+ #[no_mangle]
+ pub unsafe extern "C" fn wgpuGetInstanceFeatures(
+-    _features: Option<&mut native::WGPUSupportedInstanceFeatures>,
++    features: Option<&mut native::WGPUSupportedInstanceFeatures>,
+ ) {
+-    unimplemented!("wgpuGetInstanceFeatures is not implemented");
++    if let Some(features) = features {
++        features.featureCount = INSTANCE_FEATURES.len();
++        features.features = INSTANCE_FEATURES.as_ptr();
++    }
+ }
+ 
+ #[no_mangle]
+ pub unsafe extern "C" fn wgpuHasInstanceFeature(
+-    _feature_name: native::WGPUInstanceFeatureName,
++    feature_name: native::WGPUInstanceFeatureName,
+ ) -> native::WGPUBool {
+-    unimplemented!("wgpuHasInstanceFeature is not implemented");
++    INSTANCE_FEATURES.contains(&feature_name) as native::WGPUBool
+ }
+ 
+ #[no_mangle]
+ pub unsafe extern "C" fn wgpuSupportedInstanceFeaturesFreeMembers(
+     _supported_features: native::WGPUSupportedInstanceFeatures,
+ ) {
+-    unimplemented!("wgpuSupportedInstanceFeaturesFreeMembers is not implemented");
++}
++
++// webgpu.h declares no result (upstream's Rust signature had a WGPUStatus).
++#[no_mangle]
++pub unsafe extern "C" fn wgpuInstanceGetWGSLLanguageFeatures(
++    _instance: native::WGPUInstance,
++    features: Option<&mut native::WGPUSupportedWGSLLanguageFeatures>,
++) {
++    if let Some(features) = features {
++        features.featureCount = WGSL_LANGUAGE_FEATURES.len();
++        features.features = WGSL_LANGUAGE_FEATURES.as_ptr();
++    }
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn wgpuInstanceHasWGSLLanguageFeature(
++    _instance: native::WGPUInstance,
++    feature: native::WGPUWGSLLanguageFeatureName,
++) -> native::WGPUBool {
++    WGSL_LANGUAGE_FEATURES.contains(&feature) as native::WGPUBool
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn wgpuSupportedWGSLLanguageFeaturesFreeMembers(
++    _supported_wgsl_language_features: native::WGPUSupportedWGSLLanguageFeatures,
++) {
+ }
+ 
+ #[no_mangle]
+@@ -881,8 +936,14 @@ pub unsafe extern "C" fn wgpuAdapterGetInfo(
+     let context = adapter.context.as_ref();
+     let adapter_id = adapter.id;
+ 
+-    let result = context.adapter_get_info(adapter_id);
++    write_adapter_info(info, &context.adapter_get_info(adapter_id));
+ 
++    native::WGPUStatus_Success
++}
++
++// CodeBrix (patches/0020): shared by wgpuAdapterGetInfo and wgpuDeviceGetAdapterInfo; the subgroup
++// sizes were left as the caller's memory had them.
++unsafe fn write_adapter_info(info: &mut native::WGPUAdapterInfo, result: &wgt::AdapterInfo) {
+     info.vendor = utils::str_into_owned_string_view(&result.driver);
+     info.architecture = EMPTY_STRING; // TODO(webgpu.h)
+     info.device = utils::str_into_owned_string_view(&result.name);
+@@ -891,8 +952,8 @@ pub unsafe extern "C" fn wgpuAdapterGetInfo(
+     info.adapterType = map_adapter_type(result.device_type);
+     info.vendorID = result.vendor;
+     info.deviceID = result.device;
+-
+-    native::WGPUStatus_Success
++    info.subgroupMinSize = result.subgroup_min_size;
++    info.subgroupMaxSize = result.subgroup_max_size;
+ }
+ 
+ #[no_mangle]
+@@ -1006,6 +1067,7 @@ pub unsafe extern "C" fn wgpuAdapterRequestDevice(
+                         id: queue_id,
+                     }),
+                     error_sink: error_sink.clone(),
++                    adapter_info: context.adapter_get_info(adapter_id),
+                 }
+             });
+             let device = Arc::into_raw(device_impl);
+@@ -2726,6 +2788,21 @@ pub unsafe extern "C" fn wgpuDeviceDestroy(device: native::WGPUDevice) {
+     context.device_destroy(device_id);
+ }
+ 
++// CodeBrix (patches/0020): not implemented upstream.
++#[no_mangle]
++pub unsafe extern "C" fn wgpuDeviceGetAdapterInfo(
++    device: native::WGPUDevice,
++    adapter_info: Option<&mut native::WGPUAdapterInfo>,
++) -> native::WGPUStatus {
++    match (device.as_ref(), adapter_info) {
++        (Some(device), Some(info)) => {
++            write_adapter_info(info, &device.adapter_info);
++            native::WGPUStatus_Success
++        }
++        _ => native::WGPUStatus_Error,
++    }
++}
++
+ #[no_mangle]
+ pub unsafe extern "C" fn wgpuDeviceGetFeatures(
+     device: native::WGPUDevice,
+--- a/wgpu-native/src/unimplemented.rs
++++ b/wgpu-native/src/unimplemented.rs
+@@ -4,11 +4,6 @@ use crate::native;
+ // nothing: wgpu-core fixes a label when it creates the object (the descriptors' `label`). A function
+ // the engine cannot answer returns the failure value webgpu.h gives it, and logs.
+ 
+-#[no_mangle]
+-pub extern "C" fn wgpuGetProcAddress(_proc_name: native::WGPUStringView) -> native::WGPUProc {
+-    unimplemented!();
+-}
+-
+ #[no_mangle]
+ pub extern "C" fn wgpuBindGroupSetLabel(
+     _bind_group: native::WGPUBindGroup,
+@@ -78,14 +73,6 @@ pub extern "C" fn wgpuDeviceCreateRenderPipelineAsync(
+     unimplemented!();
+ }
+ 
+-#[no_mangle]
+-pub extern "C" fn wgpuDeviceGetAdapterInfo(
+-    _device: native::WGPUDevice,
+-    _adapter_info: *mut native::WGPUAdapterInfo,
+-) -> native::WGPUStatus {
+-    unimplemented!();
+-}
+-
+ #[no_mangle]
+ pub extern "C" fn wgpuDeviceGetLostFuture(_device: native::WGPUDevice) -> native::WGPUFuture {
+     // This engine has no futures: every asynchronous function returns the null future.
+@@ -97,22 +84,6 @@ pub extern "C" fn wgpuDeviceGetLostFuture(_device: native::WGPUDevice) -> native
+ pub extern "C" fn wgpuDeviceSetLabel(_device: native::WGPUDevice, _label: native::WGPUStringView) {
+ }
+ 
+-#[no_mangle]
+-pub extern "C" fn wgpuInstanceGetWGSLLanguageFeatures(
+-    _instance: native::WGPUInstance,
+-    _features: *mut native::WGPUSupportedWGSLLanguageFeatures,
+-) -> native::WGPUStatus {
+-    unimplemented!();
+-}
+-
+-#[no_mangle]
+-pub extern "C" fn wgpuInstanceHasWGSLLanguageFeature(
+-    _instance: native::WGPUInstance,
+-    _feature: native::WGPUWGSLLanguageFeatureName,
+-) -> bool {
+-    unimplemented!();
+-}
+-
+ #[no_mangle]
+ pub extern "C" fn wgpuPipelineLayoutSetLabel(
+     _pipeline_layout: native::WGPUPipelineLayout,
+@@ -181,13 +152,6 @@ pub extern "C" fn wgpuShaderModuleSetLabel(
+ ) {
+ }
+ 
+-#[no_mangle]
+-pub extern "C" fn wgpuSupportedWGSLLanguageFeaturesFreeMembers(
+-    _supported_wgsl_language_features: native::WGPUSupportedWGSLLanguageFeatures,
+-) {
+-    unimplemented!();
+-}
+-
+ #[no_mangle]
+ pub extern "C" fn wgpuSurfaceSetLabel(
+     _surface: native::WGPUSurface,

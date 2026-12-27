@@ -1,0 +1,244 @@
+CodeBrix patch 0043 - an image an application was given survives the loss of its device (wgpu-hal/src/vulkan/, wgpu-native/src/lib.rs)
+
+WHAT: a texture's VkImage and memory outlive the destruction of the texture while the application may use the image:
+from the first wgpuCodebrixTextureGetVulkanInfo of a texture until its last wgpuTextureRelease or a wgpuTextureDestroy.
+Device::keep_image makes a holder; destroy_texture leaves the image and the memory in it, and the last one to let go
+frees them. The holder also holds the allocator and the VkDevice, so both are there when it is dropped. For WebGPU
+such a texture is as dead after the loss as every other, and all other textures and buffers are freed at once, as before.
+WHY: the poll after a loss destroys every texture of the device, whoever uses it (wgpu-core, release_gpu_resources).
+Another renderer that draws into the image (Skia's Graphite) has GPU work the engine knows nothing of.
+Why not in wgpu-core, where the decision is made: the image is freed in wgpu-hal, and what "handed out" means is known
+in codebrix-wgpu; between them wgpu-core needs no change. Direct3D 12 and Metal need nothing: ID3D12Resource and
+MTLTexture count references, and whoever uses one holds its own.
+UPSTREAM: none. CodeBrix's own change; upstream has no function that hands a texture's image out in C.
+
+--- a/wgpu-hal/src/vulkan/adapter.rs
++++ b/wgpu-hal/src/vulkan/adapter.rs
+@@ -2863,7 +2863,7 @@
+ 
+         let device = super::Device {
+             shared,
+-            mem_allocator: Mutex::new(mem_allocator),
++            mem_allocator: Arc::new(Mutex::new(mem_allocator)),
+             desc_allocator: Mutex::new(desc_allocator),
+             valid_ash_memory_types,
+             naga_options,
+--- a/wgpu-hal/src/vulkan/device.rs
++++ b/wgpu-hal/src/vulkan/device.rs
+@@ -393,6 +393,36 @@
+     temp_raw_module: Option<vk::ShaderModule>,
+ }
+ 
++/// CodeBrix (patches/0043): the body of `destroy_texture`, for `KeptImage` too. `image` is `None` when the
++/// application owns it.
++pub(super) unsafe fn free_image(
++    shared: &super::DeviceShared,
++    mem_allocator: &Mutex<gpu_allocator::vulkan::Allocator>,
++    counters: &wgt::HalCounters,
++    image: Option<vk::Image>,
++    memory: super::TextureMemory,
++) {
++    if let Some(image) = image {
++        unsafe { shared.raw.destroy_image(image, None) };
++    }
++
++    match memory {
++        super::TextureMemory::Allocation(allocation) => {
++            counters.texture_memory.sub(allocation.size() as isize);
++            let result = mem_allocator.lock().free(allocation);
++            if let Err(err) = result {
++                log::warn!("Failed to free texture allocation: {err}");
++            }
++        }
++        super::TextureMemory::Dedicated(memory) => unsafe {
++            shared.raw.free_memory(memory, None);
++        },
++        super::TextureMemory::External => {}
++    }
++
++    counters.textures.sub(1);
++}
++
+ impl super::Device {
+     /// # Safety
+     ///
+@@ -424,9 +454,27 @@
+             format: desc.format,
+             copy_size: desc.copy_extent(),
+             identity,
++            kept: Default::default(),
+         }
+     }
+ 
++    /// CodeBrix (patches/0043): keeps the image and the memory of a texture until the result is dropped,
++    /// also when the texture is destroyed before. See [`super::KeptImage`].
++    pub fn keep_image(&self, texture: &super::Texture) -> Arc<super::KeptImage> {
++        texture
++            .kept
++            .lock()
++            .get_or_insert_with(|| {
++                Arc::new(super::KeptImage {
++                    left: Default::default(),
++                    mem_allocator: self.mem_allocator.clone(),
++                    counters: self.counters.clone(),
++                    shared: self.shared.clone(),
++                })
++            })
++            .clone()
++    }
++
+     fn find_memory_type_index(
+         &self,
+         type_bits_req: u32,
+@@ -1110,25 +1158,22 @@
+     }
+ 
+     unsafe fn destroy_texture(&self, texture: super::Texture) {
+-        if texture.drop_guard.is_none() {
+-            unsafe { self.shared.raw.destroy_image(texture.raw, None) };
++        let image = texture.drop_guard.is_none().then_some(texture.raw);
++        // CodeBrix (patches/0043): an application may still use the image; the last holder frees it,
++        // which is this function when there is no other.
++        if let Some(kept) = texture.kept.into_inner() {
++            *kept.left.lock() = Some((image, texture.memory));
++            return;
+         }
+-
+-        match texture.memory {
+-            super::TextureMemory::Allocation(allocation) => {
+-                self.counters.texture_memory.sub(allocation.size() as isize);
+-                let result = self.mem_allocator.lock().free(allocation);
+-                if let Err(err) = result {
+-                    log::warn!("Failed to free texture allocation: {err}");
+-                }
+-            }
+-            super::TextureMemory::Dedicated(memory) => unsafe {
+-                self.shared.raw.free_memory(memory, None);
+-            },
+-            super::TextureMemory::External => {}
+-        }
+-
+-        self.counters.textures.sub(1);
++        unsafe {
++            free_image(
++                &self.shared,
++                &self.mem_allocator,
++                &self.counters,
++                image,
++                texture.memory,
++            )
++        };
+     }
+ 
+     unsafe fn add_raw_texture(&self, _texture: &super::Texture) {
+--- a/wgpu-hal/src/vulkan/mod.rs
++++ b/wgpu-hal/src/vulkan/mod.rs
+@@ -518,7 +518,8 @@
+ }
+ 
+ pub struct Device {
+-    mem_allocator: Mutex<gpu_allocator::vulkan::Allocator>,
++    // CodeBrix (patches/0043): shared with every `KeptImage`.
++    mem_allocator: Arc<Mutex<gpu_allocator::vulkan::Allocator>>,
+     desc_allocator:
+         Mutex<gpu_descriptor::DescriptorAllocator<vk::DescriptorPool, vk::DescriptorSet>>,
+     valid_ash_memory_types: u32,
+@@ -728,6 +729,8 @@
+     format: wgt::TextureFormat,
+     copy_size: crate::CopyExtent,
+     identity: ResourceIdentity<vk::Image>,
++    // CodeBrix (patches/0043): set once an application has the image; see `KeptImage`.
++    kept: Mutex<Option<Arc<KeptImage>>>,
+ 
+     // The `drop_guard` field must be the last field of this struct so it is dropped last.
+     // Do not add new fields after it.
+@@ -736,6 +739,42 @@
+ 
+ impl crate::DynTexture for Texture {}
+ 
++/// CodeBrix (patches/0043): what outlives a destroyed texture whose image an application has. wgpu-core
++/// destroys the textures of a lost device whoever uses them, and the application may have work of its own on
++/// the image. `Device::destroy_texture` therefore leaves the image and its memory here, and they are freed
++/// when the texture and every holder of [`Device::keep_image`]'s result are gone, whichever comes last.
++pub struct KeptImage {
++    left: Mutex<Option<(Option<vk::Image>, TextureMemory)>>,
++    mem_allocator: Arc<Mutex<gpu_allocator::vulkan::Allocator>>,
++    counters: Arc<wgt::HalCounters>,
++    // Dropped last: the image, the memory and the allocator belong to this device.
++    shared: Arc<DeviceShared>,
++}
++
++impl fmt::Debug for KeptImage {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("KeptImage")
++            .field("left", &self.left)
++            .finish_non_exhaustive()
++    }
++}
++
++impl Drop for KeptImage {
++    fn drop(&mut self) {
++        if let Some((image, memory)) = self.left.get_mut().take() {
++            unsafe {
++                device::free_image(
++                    &self.shared,
++                    &self.mem_allocator,
++                    &self.counters,
++                    image,
++                    memory,
++                )
++            };
++        }
++    }
++}
++
+ impl Texture {
+     /// # Safety
+     ///
+--- a/wgpu-hal/src/vulkan/swapchain/native.rs
++++ b/wgpu-hal/src/vulkan/swapchain/native.rs
+@@ -518,6 +518,7 @@
+                     depth: 1,
+                 },
+                 identity,
++                kept: Default::default(),
+             },
+             metadata: Box::new(NativeSurfaceTextureMetadata {
+                 acquire_semaphores: acquire_semaphore_arc,
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -459,6 +459,9 @@
+     surface_id: Option<id::SurfaceId>,
+     // A surface's texture that was presented, or destroyed by its surface.
+     has_surface_presented: atomic::AtomicBool,
++    // CodeBrix (patches/0043): keeps the native image the application was given until this handle's last
++    // release, or wgpuTextureDestroy. The loss of the device destroys the texture before.
++    handed_out: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
+ }
+ impl WGPUTextureImpl {
+     // CodeBrix (patches/0028): gives a surface's texture that was not presented back, once.
+@@ -3395,6 +3398,7 @@
+         error_sink: error_sink.clone(),
+         surface_id: None,
+         has_surface_presented: atomic::AtomicBool::default(),
++        handed_out: Mutex::new(None),
+         data: TextureData {
+             usage: descriptor.usage,
+             dimension: descriptor.dimension,
+@@ -5216,6 +5220,7 @@
+                         data: surface_data.texture_data,
+                         surface_id: Some(surface.id),
+                         has_surface_presented: atomic::AtomicBool::default(),
++                        handed_out: Mutex::new(None),
+                     });
+                     *surface.current_texture.lock() = Arc::downgrade(&texture);
+                     Arc::into_raw(texture)
+@@ -5353,6 +5358,8 @@
+ pub unsafe extern "C" fn wgpuTextureDestroy(texture: native::WGPUTexture) {
+     let (texture_id, context) = {
+         let texture = texture.as_ref().expect("invalid texture");
++        // CodeBrix (patches/0043): the application asks for it, so the image goes now.
++        drop(texture.handed_out.lock().take());
+         (texture.id, &texture.context)
+     };
+ 

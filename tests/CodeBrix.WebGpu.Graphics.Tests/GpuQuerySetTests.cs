@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using CodeBrix.WebGpu.Native;
 using SilverAssertions;
 using Xunit;
@@ -82,6 +83,72 @@ public class GpuQuerySetTests : IClassFixture<FeatureGpuFixture>
         queries.Type.Should().Be(QueryType.Timestamp);
         ticks[0].Should().BeGreaterThan(0UL);
         ticks[1].Should().BeGreaterThanOrEqualTo(ticks[0]);
+    }
+
+    [Fact]
+    public void Queries_that_nothing_wrote_resolve_to_zero_around_the_written_ones()
+    {
+        //Arrange
+        gpu.Require(FeatureName.TimestampQuery);
+        GraphicsContext context = gpu.Context;
+        using GpuQuerySet queries = context.CreateTimestampQuerySet(6);
+        using GpuBuffer results = context.CreateQueryResolveBuffer(queries);
+        results.Write<ulong>(Enumerable.Repeat(77UL, 6).ToArray());
+        using HeadlessRenderTarget target = context.CreateHeadlessTarget(64, 64, withDepth: false);
+
+        //Act - an abandoned frame writes nothing.
+        using (GraphicsFrame abandoned = context.BeginFrame())
+        {
+            RenderPassOptions never = new RenderPassOptions { Timestamps = new PassTimestamps(queries, 0, 5) };
+            using (abandoned.BeginRenderPass(target.View, Color4.Black, null, in never))
+            {
+            }
+        }
+
+        using (GraphicsFrame frame = context.BeginFrame())
+        {
+            RenderPassOptions options = new RenderPassOptions { Timestamps = new PassTimestamps(queries, 1, 2) };
+            using (frame.BeginRenderPass(target.View, Color4.Black, null, in options))
+            {
+            }
+
+            options.Timestamps = new PassTimestamps(queries, 4, PassTimestamps.NotWritten);
+            using (frame.BeginRenderPass(target.View, Color4.Black, null, in options))
+            {
+            }
+
+            frame.ResolveQuerySet(queries, 0, 6, results);
+            frame.Submit();
+        }
+
+        ulong[] ticks = results.Read<ulong>();
+
+        //Assert
+        ticks.Select(tick => tick != 0).Should().Equal(false, true, true, false, true, false);
+        ticks.Should().NotContain(77UL);
+        ticks[2].Should().BeGreaterThanOrEqualTo(ticks[1]);
+        context.TakeErrors().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Occlusion_queries_that_nothing_wrote_resolve_to_zero()
+    {
+        //Arrange
+        gpu.RequireDevice();
+        GraphicsContext context = gpu.Context;
+        using GpuQuerySet queries = context.CreateOcclusionQuerySet(2);
+        using GpuBuffer results = context.CreateQueryResolveBuffer(queries);
+        results.Write<ulong>(new ulong[] { 77, 77 });
+
+        //Act
+        using (GraphicsFrame frame = context.BeginFrame())
+        {
+            frame.ResolveQuerySet(queries, 0, 2, results);
+            frame.Submit();
+        }
+
+        //Assert
+        results.Read<ulong>().Should().Equal(0UL, 0UL);
     }
 
     [Fact]

@@ -1,0 +1,108 @@
+CodeBrix patch 0041 - a pending map is aborted when its device is destroyed or lost (wgpu-native/src/lib.rs)
+
+WHAT: a wgpuBufferMapAsync that is still pending when the device is destroyed (wgpuDeviceDestroy, the last
+wgpuDeviceRelease) or lost calls back with WGPUMapAsyncStatus_Aborted and a message, and the buffer's map state is
+Unmapped. It called back with Success, although the mapped range was already NULL. DeviceLoss gets a flag that is
+set before the device is destroyed and where a loss is found; the map callback reads it. Unchanged: a map that has
+completed before, wgpuBufferUnmap and wgpuBufferRelease (Aborted), a request made after the loss (Error), and the
+callbacks of wgpuQueueOnSubmittedWorkDone (Success: the header knows no status for a lost device there).
+WHY: webgpu.h, "Releasing a Device object": destroying a device "destroys all buffers on the device, which will unmap
+them and abort any pending map requests"; the WebGPU standard rejects the maps of a lost device in the same way.
+wgpu-core maps the buffers whose work is done, frees the buffers of the destroyed device and only then runs the map
+callbacks, with the results from before. The status is made here, in wgpu-native, so wgpu-core stays unmodified.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -214,6 +214,7 @@
+ 
+             // CodeBrix (patches/0027): releasing the last reference destroys the device and reports
+             // its loss, with a null device (webgpu.h, "Releasing a Device object").
++            self.loss.destroying();
+             context.device_destroy(self.id);
+ 
+             // pre v27 this would wait for 60 seconds instead of waiting indefinitely
+@@ -601,6 +602,9 @@
+     // A loss that is not reported yet.
+     noted: Option<(native::WGPUDeviceLostReason, String)>,
+     reported: bool,
++    // CodeBrix (patches/0041): the device is destroyed or lost, whether or not that is noted yet:
++    // wgpu-core tells of a destruction only when the queue is empty, after the map callbacks.
++    gone: bool,
+     // The handler is the fault-listener fan-out of codebrix-wgpu (bridge.rs), which keeps the
+     // application's own callbacks and must hear everything.
+     hooked: bool,
+@@ -624,6 +628,7 @@
+                 handler,
+                 noted: None,
+                 reported: false,
++                gone: false,
+                 hooked: false,
+             }),
+         });
+@@ -646,12 +651,22 @@
+ 
+     fn lost(&self, reason: native::WGPUDeviceLostReason, message: String) {
+         let mut state = self.state.lock();
++        state.gone = true;
+         if !state.reported && state.noted.is_none() {
+             state.noted = Some((reason, message));
+             NOTED_LOSSES.fetch_add(1, atomic::Ordering::SeqCst);
+         }
+     }
+ 
++    // CodeBrix (patches/0041): called before the device is destroyed.
++    fn destroying(&self) {
++        self.state.lock().gone = true;
++    }
++
++    fn is_gone(&self) -> bool {
++        self.state.lock().gone
++    }
++
+     fn report(&self) {
+         if self.state.lock().noted.is_none() {
+             return;
+@@ -1605,20 +1620,31 @@
+         })
+     };
+ 
++    // CodeBrix (patches/0041): destroying or losing the device aborts the maps that are pending.
++    // wgpu-core maps them, frees their buffers and only then calls back, with success. A request made
++    // after the loss is refused with an error, as before.
++    let loss = error_sink.lock().loss.clone();
++    let refused = loss.is_gone();
++
+     let operation = wgc::resource::BufferMapOperation {
+         host,
+         callback: Some(Box::new(move |result: resource::BufferAccessResult| {
++            let aborted = !refused && loss.is_gone();
+             {
+                 let mut mapping = mapping.lock();
+                 if generation == Some(mapping.generation) {
+                     mapping.state = match result {
+-                        Ok(()) => native::WGPUBufferMapState_Mapped,
+-                        Err(_) => native::WGPUBufferMapState_Unmapped,
++                        Ok(()) if !aborted => native::WGPUBufferMapState_Mapped,
++                        _ => native::WGPUBufferMapState_Unmapped,
+                     };
+                 }
+             }
+ 
+             let (status, message) = match result {
++                _ if aborted => (
++                    native::WGPUMapAsyncStatus_Aborted,
++                    "the device was destroyed or lost before the map completed".to_string(),
++                ),
+                 Ok(()) => (native::WGPUMapAsyncStatus_Success, String::default()),
+                 Err(cause) => {
+                     let code = match cause {
+@@ -3357,6 +3383,7 @@
+ pub unsafe extern "C" fn wgpuDeviceDestroy(device: native::WGPUDevice) {
+     let (device_id, context) = {
+         let device = device.as_ref().expect("invalid device");
++        device.loss.destroying();
+         (device.id, &device.context)
+     };
+ 

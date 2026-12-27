@@ -123,7 +123,7 @@ public unsafe class WebGpuSkiaTargetTests : IClassFixture<SkiaGpuFixture>
     }
 
     // A clear at a byte offset that is not a multiple of 4: recorded without complaint, rejected when the encoder is
-    // finished. Submitted unchecked, it would end the process.
+    // finished. Submitted unchecked, it would not run.
     private static void RecordInvalidCommand(CommandEncoder encoder, Native.Buffer buffer) => Native.WebGpu.CommandEncoderClearBuffer(encoder, buffer, 2, 4);
 
     private void Reject_then_render(WebGpuSkiaTarget target, SKSurface surface)

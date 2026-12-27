@@ -89,7 +89,7 @@ public unsafe class AdoptedDeviceTests
         adopted.IsLost.Should().BeFalse();
     }
 
-    // An adopted device has no uncaptured-error handler, so an unchecked validation error would end the process: a
+    // An adopted device has no uncaptured-error handler, so an unchecked validation error would only be logged: a
     // texture the device rejects and a pass with an invalid command must both be caught by the target.
     private static void RejectInvalidWorkWithoutEndingTheProcess(WebGpuSkiaDevice adopted, GRContext appContext)
     {
@@ -112,6 +112,36 @@ public unsafe class AdoptedDeviceTests
 
         if (!storageAllowed) refused.Tier.Should().Be(WebGpuSkiaTier.Unavailable);
         tooLarge.Tier.Should().Be(WebGpuSkiaTier.Unavailable);
+        TestPixels.At(pixels, Size, 20, 20).Should().Be(TestPixels.Blue);
+    }
+
+    // Only the WebGPU device is lost: the application's context and its surfaces go on working and are not abandoned,
+    // and the drawing the context still holds for a surface over an engine texture can be submitted.
+    private static void LoseTheAdoptedDevice(WebGpuSkiaDevice adopted, GRContext appContext)
+    {
+        using SKSurface appSurface = SKSurface.Create(appContext, true, new SKImageInfo(Size, Size, SKColorType.Rgba8888, SKAlphaType.Premul));
+        WebGpuSkiaTarget target = WebGpuSkiaTarget.Create(adopted, appSurface);
+        CommandEncoder encoder = target.BeginWebGpuPass();
+        WebGpuWork.Clear(encoder, target.TextureView, 0, 1, 0);
+        target.EndWebGpuPass();
+        TestPixels.ReadWithSkia(appSurface, Size, Size);
+        DeviceLossScript.RequirePatch("0043");
+        WebGpuSkiaTarget zeroCopy = WebGpuSkiaTarget.Create(adopted, appContext, Size, Size);
+        using SKPaint green = new SKPaint { Color = TestPixels.Green };
+        zeroCopy.Surface.Canvas.DrawRect(0, 0, 20, 20, green);
+        DeviceLossScript.Destroy(adopted.Device);
+        byte[] drawnAfterTheLoss = TestPixels.ReadWithSkia(zeroCopy.Surface, Size, Size);
+        zeroCopy.Surface.Canvas.DrawRect(20, 20, 20, 20, green);
+        zeroCopy.Dispose();
+
+        bool read = target.ReadPixels(new byte[Size * Size * 4]);
+        target.Dispose();
+        appSurface.Canvas.Clear(TestPixels.Blue);
+        byte[] pixels = TestPixels.ReadWithSkia(appSurface, Size, Size);
+
+        adopted.IsLost.Should().BeTrue();
+        TestPixels.At(drawnAfterTheLoss, Size, 5, 5).Should().Be(TestPixels.Green, "the image of the engine's texture outlives the loss");
+        read.Should().BeFalse();
         TestPixels.At(pixels, Size, 20, 20).Should().Be(TestPixels.Blue);
     }
 
@@ -158,6 +188,7 @@ public unsafe class AdoptedDeviceTests
         AssertEnabledIsSubsetOfAvailable(adopted);
         RunZeroCopyAndGpuCopyFrames(adopted, appContext);
         RejectInvalidWorkWithoutEndingTheProcess(adopted, appContext);
+        LoseTheAdoptedDevice(adopted, appContext);
 
         adopted.Dispose();
         appContext.IsAbandoned.Should().BeFalse();

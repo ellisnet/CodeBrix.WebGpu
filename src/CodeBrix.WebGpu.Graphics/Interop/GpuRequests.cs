@@ -104,6 +104,30 @@ internal static unsafe class GpuRequests
     /// <returns>True when the buffer is mapped.</returns>
     public static bool MapRead(Device device, Buffer buffer, nuint size, out string message) => Map(device, buffer, MapMode.Read, 0, size, out message);
 
+    /// <summary>Maps a staging buffer for reading, waits for it and returns its bytes (unmap or release it afterwards).</summary>
+    /// <param name="context">The context whose device owns the buffer.</param>
+    /// <param name="staging">The buffer.</param>
+    /// <param name="size">Bytes to map.</param>
+    /// <returns>The mapped bytes, never null.</returns>
+    /// <exception cref="GraphicsException">The buffer could not be mapped, or the device was lost meanwhile.</exception>
+    public static byte* MapReadback(GraphicsContext context, Buffer staging, nuint size)
+    {
+        if (!MapRead(context.Device, staging, size, out string message)) throw new GraphicsException("The readback buffer could not be mapped: " + message);
+        byte* mapped = (byte*)Native.WebGpu.BufferGetConstMappedRange(staging, 0, size);
+        if (mapped == null) throw NoMappedMemory(context, "The readback buffer");
+        return mapped;
+    }
+
+    /// <summary>
+    /// The error for a buffer that is mapped without memory to read or write: a lost device frees its buffers, mapped
+    /// ones included, and the engine then returns null for their mapped range.
+    /// </summary>
+    /// <param name="context">The context whose device owns the buffer.</param>
+    /// <param name="what">The buffer, as the message's first words.</param>
+    /// <returns>The exception to throw.</returns>
+    public static GraphicsException NoMappedMemory(GraphicsContext context, string what) =>
+        new GraphicsException(what + " was mapped, but the engine has no mapped memory for it: the device is lost" + (context.IsLost ? " (" + context.LostReason + ")." : ", destroyed or released."));
+
     /// <summary>Maps a range of a buffer and waits for it, polling the device.</summary>
     /// <param name="device">The device.</param>
     /// <param name="buffer">The buffer.</param>
@@ -114,23 +138,33 @@ internal static unsafe class GpuRequests
     /// <returns>True when the buffer is mapped.</returns>
     public static bool Map(Device device, Buffer buffer, MapMode mode, nuint offset, nuint size, out string message)
     {
-        RequestState result = default;
+        // In native memory, not on this stack: a device that is really lost never lets a wait succeed, and the engine
+        // then calls back when the buffer is released, long after this method has returned.
+        RequestState* result = (RequestState*)NativeMemory.AllocZeroed((nuint)sizeof(RequestState));
         BufferMapCallbackInfo info = new BufferMapCallbackInfo
         {
             Mode = CallbackMode.AllowProcessEvents,
             Callback = &OnMapped,
-            Userdata1 = &result,
+            Userdata1 = result,
         };
 
         Native.WebGpu.BufferMapAsync(buffer, mode, offset, size, info);
-        for (int attempt = 0; attempt < PumpAttempts && Volatile.Read(ref result.Called) == 0; attempt++)
+        for (int attempt = 0; attempt < PumpAttempts && Volatile.Read(ref result->Called) == 0; attempt++)
         {
             Native.WebGpu.DevicePoll(device, 1, null);
         }
 
-        message = TakeMessage(result.Message);
-        if (result.Called == 0) message = "the buffer map did not complete";
-        return result.Called != 0 && result.Status == (uint)MapAsyncStatus.Success;
+        if (Interlocked.CompareExchange(ref result->Called, RequestState.Abandoned, 0) == 0)
+        {
+            Native.WebGpu.BufferUnmap(buffer);
+            message = "the buffer map did not complete";
+            return false;
+        }
+
+        message = TakeMessage(result->Message);
+        bool mapped = result->Status == (uint)MapAsyncStatus.Success;
+        NativeMemory.Free(result);
+        return mapped;
     }
 
     /// <summary>Opens a validation error scope on the device.</summary>
@@ -207,7 +241,11 @@ internal static unsafe class GpuRequests
         RequestState* result = (RequestState*)userdata1;
         result->Status = (uint)status;
         result->Message = KeepMessage(message);
-        Volatile.Write(ref result->Called, 1);
+        if (Interlocked.CompareExchange(ref result->Called, 1, 0) == 0) return;
+
+        // Nobody waits any more: the state is this callback's to free.
+        TakeMessage(result->Message);
+        NativeMemory.Free(result);
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -238,6 +276,10 @@ internal static unsafe class GpuRequests
 
     private struct RequestState
     {
+        /// <summary>The value of <see cref="Called" /> when the wait gave up before the callback ran.</summary>
+        public const int Abandoned = 2;
+
+        /// <summary>0 until the callback has run, then 1.</summary>
         public int Called;
         public uint Status;
         public IntPtr Handle;

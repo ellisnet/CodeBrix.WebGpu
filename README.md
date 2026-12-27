@@ -42,7 +42,7 @@ The package carries one native library per platform in the standard NuGet `runti
 
 ## Sharing a device and a texture between libraries
 
-`IWebGpuDeviceSource` and `IWebGpuTextureTarget` are small hand-written interfaces in this package. The owner of a device or of a shared texture implements them; another library accepts them and takes its own references on the handles, so either may be disposed first. The CodeBrix.WebGpu.Skia device and target implement them and CodeBrix.WebGpu.Graphics accepts them - neither of those packages references the other:
+`IWebGpuDeviceSource` and `IWebGpuTextureTarget` are small hand-written interfaces in this package. The owner of a device or of a shared texture implements them; another library accepts them and takes its own references on the handles, the device's included, so either may be disposed first. Releasing the last reference of a device destroys it, as `webgpu.h` defines: its queue, buffers and textures stop working then (`AGENT-README.txt`, DEVICE LIFETIME). The CodeBrix.WebGpu.Skia device and target implement them and CodeBrix.WebGpu.Graphics accepts them - neither of those packages references the other:
 
 ```csharp
 using GraphicsContext graphics = GraphicsContext.Wrap(skiaDevice);        // IWebGpuDeviceSource

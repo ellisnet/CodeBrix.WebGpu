@@ -69,7 +69,7 @@ The approach of the plan WON for the exports and needed one addition:
 Both patches - and the behaviour fixes 0003 onward (patches/README.txt) - are
 applied to a SCRATCH copy (wgpu-native/ + codebrix-wgpu/ + wgpu-hal/ + naga/ + vendor/ side by
 side) by every script; the vendored trees are never built in place.
-  * wgpu-hal/ (for patches/0010, 0012 and 0015) and naga/ (for patches/0014 and 0015):
+  * wgpu-hal/ and naga/ (patches change both, beginning with 0010 and 0014):
     the unmodified crates.io archives of the versions Cargo.lock pins.
     codebrix-wgpu/Cargo.toml's [patch.crates-io] makes cargo use the patched
     scratch copies instead of the published crates - same versions, so every
@@ -184,7 +184,9 @@ crate from vendor/; the fifth, hours later, added 0015; no script change, 0
 warnings, byte-identical twice, 99 smoke-test checks on Vulkan for win-x64). The fifth macOS
 round (2026-12-23 UTC, patches 0001-0015, the first there with every crate from
 vendor/) needed no script change either: 0 warnings, byte-identical twice, 88
-smoke-test checks on Metal on both RIDs, adopted. All nine RIDs carry 0001-0015. Each
+smoke-test checks on Metal on both RIDs, adopted. Patches 0016-0026 came on
+2026-12-26, 0027-0031 the night after and 0032-0043 on 2026-12-27, all first in the two
+Android RIDs; an RID has them once its block says so. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 
@@ -307,8 +309,9 @@ THE SMOKE TEST
 --------------------------------------------------------------------------------
 smoke-test.c loads the library BY PATH (dlopen / LoadLibrary, as .NET does),
 resolves every entry point it uses and every symbol of specs/expected-exports.txt
-by name, then checks: wgpuCodebrixGetProcStatus at the export list's ordinals
-(WaitAny AbortsUnimplemented, DeviceCreateBuffer Implemented, the D3D12 getter
+by name, then checks: wgpuGetProcAddress (the loader's address for every symbol of
+the export list, NULL for an unknown name); wgpuCodebrixGetProcStatus at the export
+list's ordinals (WaitAny Unsupported, DeviceCreateBuffer Implemented, the D3D12 getter
 NotAvailableOnBackend off Windows, DeviceCreatePipelineCache Implemented where
 Vulkan is compiled in and NotAvailableOnBackend on macOS, PipelineCacheRelease
 Implemented everywhere, QueueGetNativeMetalCommandQueue Implemented on macOS and
@@ -317,13 +320,28 @@ wgpuCodebrixGetApiVersion == 4; wgpuCodebrixSetMetalPreciseMath (Success on a
 macOS build, Error elsewhere); wgpuGetVersion == 29.0.1.1 packed;
 wgpuCodebrixGetBuildInfo (+ a non-empty `patches` fix set); struct layouts (19
 structs, C sizeof / alignof == the native's) and an unknown name -> Error;
-instance + wgpuInstanceEnumerateAdapters; request adapter + device. With NO
-adapter it prints "SKIPPED: no adapter", releases and exits 0 (32 checks). With one: a
+instance; an instance with timed waits -> NULL, the instance and WGSL language
+features, wgpuInstanceWaitAny -> Error (patches/0019, 0020), a surface without a
+window -> NULL (patches/0028);
+wgpuInstanceEnumerateAdapters; request adapter + device. With NO
+adapter it prints "SKIPPED: no adapter", releases and exits 0. With one: a
 compute pass doubling 256 u32 with readback; a render-pass clear of an RGBA8
 texture + CopyTextureToBuffer + map + pixel check; a map with WGPU_WHOLE_MAP_SIZE
 from offset 8 (patches/0006); wgpuDevicePoll on a second device with the first
 device's submission index -> false, captured by a Validation scope
-(patches/0007); DeviceGetBackend == the adapter's; downlevel capabilities (compute shaders) and RGBA8Unorm format
+(patches/0007); the calls that used to end the process (patches/0016 to 0024):
+DeviceGetAdapterInfo, a SetLabel function, a device request with an unknown
+feature, the mapped ranges and map state of an unmapped and a mapped buffer,
+QuerySetDestroy + Release, an invalid command buffer submitted (a Validation
+error, and the device still computes), an asynchronous pipeline, the compilation
+info of a good and a broken shader, an impossible render bundle encoder (a Validation
+error, patches/0030), an uncaptured error on a device without a callback (logged); the
+device-lost callback once for a destroyed device and once for one that is only released
+(patches/0027); a map pending at either -> Aborted (patches/0041), a render bundle
+finished after the last release -> an invalid bundle (patches/0042), a fault listener
+removed after it without a device; WGPUFeatureName_Subgroups: a shader with `enable subgroups;` in a
+two-dimensional workgroup, or, where the adapter lacks it, the directive refused
+(patches/0033 to 0039); DeviceGetBackend == the adapter's; downlevel capabilities (compute shaders) and RGBA8Unorm format
 features (renderable, filterable; an unknown format -> Error); the bounded
 poll (empty queue -> QueueEmpty, no-wait, a real submission index, a FOREIGN
 index -> InvalidSubmissionIndex with the process alive, a null device ->
@@ -351,10 +369,9 @@ a cache chained onto the doubling pipeline GROWS and the readback is exact, its
 saved bytes start a warm cache without fallback (no error, exact compute), and
 damaged bytes give an empty cache with fallback and a Validation error without;
 off Vulkan the key query returns Error; no uncaptured device errors; everything
-released and wgpuGenerateReport shows 0 live objects (88 checks on Metal,
-measured 2026-10-27; the patches/0012-0013 checks add 2 to the 97 measured on
-Vulkan before them - 99 on Vulkan, measured on win-x64 on 2026-10-27 - and 1 to
-the no-adapter run). "SMOKE TEST PASSED", exit 0.
+released and wgpuGenerateReport shows 0 live objects (124 checks on Vulkan,
+measured on Linux x64 on 2026-12-27; 25 of them came with patches/0016 to 0042, so
+Metal's 88 of 2026-10-27 become 113). "SMOKE TEST PASSED", exit 0.
 
 THE LICENCE FILE (identical on all nine RIDs)
 --------------------------------------------------------------------------------
@@ -399,7 +416,8 @@ BUMPING WGPU (the exact recipe)
      structs changed) and bump api_version in codebrix.yml + the C header.
   5. tools-scripts/gen-layouts.sh
   6. licenses/compose-license-wgpunative.sh --refresh
-  7. ./build-host.sh ; dotnet test --solution ../CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true
+  7. naga-tests/run.sh (copy codebrix-wgpu/Cargo.lock's versions into its Cargo.lock)
+     ./build-host.sh ; dotnet test --solution ../CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true
        (the laptop loop: smoke test + managed tests; local mode so the Skia and
        Graphics tests use this repo's Native, not the published package)
   8. FORCE_IMAGE_REBUILD=1 linux/build.sh all     (new RUST_TOOLCHAIN -> new image)
@@ -412,8 +430,8 @@ BUMPING WGPU (the exact recipe)
 FILES
 --------------------------------------------------------------------------------
   wgpu-native/            unmodified wgpu-native v29.0.1.1 + webgpu-headers (UPSTREAM.txt)
-  wgpu-hal/               unmodified wgpu-hal 29.0.3 crate, vendored for patches/0010 + 0012 + 0015 (UPSTREAM.txt)
-  naga/                   unmodified naga 29.0.3 crate, vendored for patches/0014 + 0015 (UPSTREAM.txt)
+  wgpu-hal/               unmodified wgpu-hal 29.0.3 crate, vendored because patches change it (UPSTREAM.txt)
+  naga/                   unmodified naga 29.0.3 crate, vendored because patches change it (UPSTREAM.txt)
   vendor/                 every other crate of codebrix-wgpu/Cargo.lock, unmodified (UPSTREAM.txt)
   upstream-downloads/     the archives of the first three + SHA256SUMS
   codebrix-wgpu/          OUR crate: Cargo.toml, Cargo.lock, .cargo/config.toml (crates come
@@ -421,7 +439,9 @@ FILES
                           layouts,vk_format,proc_status}.rs, bridge/bridge.rs,
                           include/codebrix_wgpu.h, applied-patches.txt (proc_status.rs and
                           applied-patches.txt are written by the binding generator)
-  patches/                0001 rlib, 0002 bridge module, 0003-0014 behaviour fixes (+ README.txt)
+  patches/                0001 rlib, 0002 bridge module, 0003 onward behaviour fixes (+ README.txt)
+  naga-tests/             run.sh: WGSL through the patched naga to every back end, compared with
+                          expected/ (MSL, HLSL and GLSL texts, errors); no GPU, never shipped
   specs/                  codebrix.yml (the contract), wgpu.yml, expected-exports.txt,
                           proc-table-notes.txt (per-function notes for the native-module
                           function table; read by the binding generator only)

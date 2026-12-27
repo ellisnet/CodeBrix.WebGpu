@@ -1,0 +1,96 @@
+CodeBrix patch 0042 - finishing a render bundle after the last release of its device (wgpu-native/src/lib.rs)
+
+WHAT: wgpuRenderBundleEncoderFinish after the last wgpuDeviceRelease reports "Parent device is lost" as
+wgpuCommandEncoderFinish does (fault listeners, otherwise the log) and returns an invalid bundle that only needs its
+release. It ended the process. wgpu-core's id of the device moves into a small holder that the device and its render
+bundle encoders share; the id is dropped with the last of them, not in the device's release.
+WHY: a render bundle encoder of wgpu-core knows its device only by id, and looks it up when it is finished; wgpu-core
+panics on an id that is gone. The other child objects hold the device itself. The holder keeps the id valid without a
+race against a release on another thread. The device is destroyed at its last release as before; an encoder that is
+still alive keeps the empty driver device, as every other child object does.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -195,9 +195,26 @@
+     }
+ }
+ 
++// CodeBrix (patches/0042): wgpu-core's id of a device, valid while anything holds this. A render
++// bundle encoder does: it is the one child object whose calls look the device up by its id.
++struct DeviceId {
++    context: Arc<Context>,
++    id: id::DeviceId,
++}
++impl Drop for DeviceId {
++    fn drop(&mut self) {
++        if !thread::panicking() {
++            let context = &self.context;
++            context.device_drop(self.id);
++        }
++    }
++}
++
+ pub struct WGPUDeviceImpl {
+     context: Arc<Context>,
+     id: id::DeviceId,
++    // CodeBrix (patches/0042): drops the id after the device is destroyed (below).
++    id_holder: Arc<DeviceId>,
+     queue: Arc<QueueId>,
+     error_sink: ErrorSink,
+     // CodeBrix (patches/0020): for wgpuDeviceGetAdapterInfo.
+@@ -228,8 +245,6 @@
+             self.loss
+                 .lost(native::WGPUDeviceLostReason_Destroyed, String::new());
+             self.loss.report_as(std::ptr::null());
+-
+-            context.device_drop(self.id);
+         }
+     }
+ }
+@@ -305,6 +320,8 @@
+     // CodeBrix (patches/0026): the objects the recorded commands name. wgpu-core looks their ids up
+     // at finish only, so they must live until then, released by the application or not.
+     resources: Mutex<Vec<Arc<dyn std::any::Any>>>,
++    // CodeBrix (patches/0042)
++    _device: Arc<DeviceId>,
+ }
+ impl WGPURenderBundleEncoderImpl {
+     unsafe fn keep<T: 'static>(&self, handle: *const T) {
+@@ -774,6 +791,10 @@
+         WGPUDeviceImpl {
+             context: context.clone(),
+             id: device_id,
++            id_holder: Arc::new(DeviceId {
++                context: context.clone(),
++                id: device_id,
++            }),
+             queue: Arc::new(QueueId {
+                 context: context.clone(),
+                 id: queue_id,
+@@ -2833,9 +2854,14 @@
+     device: native::WGPUDevice,
+     descriptor: Option<&native::WGPURenderBundleEncoderDescriptor>,
+ ) -> native::WGPURenderBundleEncoder {
+-    let (device_id, context, error_sink) = {
++    let (device_id, context, error_sink, id_holder) = {
+         let device = device.as_ref().expect("invalid device");
+-        (device.id, &device.context, &device.error_sink)
++        (
++            device.id,
++            &device.context,
++            &device.error_sink,
++            &device.id_holder,
++        )
+     };
+     let descriptor = descriptor.expect("invalid descriptor");
+ 
+@@ -2890,6 +2916,7 @@
+         encoder: Box::into_raw(Box::new(Some(Box::into_raw(Box::new(encoder))))),
+         error_sink: error_sink.clone(),
+         resources: Mutex::new(Vec::new()),
++        _device: id_holder.clone(),
+     }))
+ }
+ 

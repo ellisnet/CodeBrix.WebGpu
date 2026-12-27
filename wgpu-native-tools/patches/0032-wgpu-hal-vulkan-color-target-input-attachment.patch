@@ -1,0 +1,35 @@
+CodeBrix patch 0032 - colour targets can be input attachments (wgpu-hal/src/vulkan/device.rs)
+
+WHAT: a Vulkan image the engine creates with the colour-target usage and one sample also gets
+VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT. Multisampled images, depth images, swapchains, images an application made,
+image views and the other backends stay as they are. The engine gives some textures the colour-target usage
+by itself (2D, a renderable format, no CopyDst), so that it can clear them; those get the bit too.
+WHY: Skia's Graphite renderer draws only into images that have this usage, so without it Skia cannot draw
+into the engine's own textures. On depth images the bit costs time (an Intel GPU was 26 to 55 % slower),
+and Skia does not need it there.
+UPSTREAM: no such option exists (gfx-rs/wgpu trunk, 2026-12-27). CodeBrix's own change.
+
+--- a/wgpu-hal/src/vulkan/device.rs
++++ b/wgpu-hal/src/vulkan/device.rs
+@@ -488,6 +488,12 @@
+                 vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
+         }
+ 
++        // CodeBrix (patches/0032): Skia's Graphite renderer only draws into images that have this usage.
++        let mut raw_usage = conv::map_texture_usage(desc.usage);
++        if desc.sample_count == 1 && desc.usage.contains(wgt::TextureUses::COLOR_TARGET) {
++            raw_usage |= vk::ImageUsageFlags::INPUT_ATTACHMENT;
++        }
++
+         let mut vk_info = vk::ImageCreateInfo::default()
+             .flags(raw_flags)
+             .image_type(conv::map_texture_dimension(desc.dimension))
+@@ -497,7 +503,7 @@
+             .array_layers(desc.array_layer_count())
+             .samples(vk::SampleCountFlags::from_raw(desc.sample_count))
+             .tiling(vk::ImageTiling::OPTIMAL)
+-            .usage(conv::map_texture_usage(desc.usage))
++            .usage(raw_usage)
+             .sharing_mode(vk::SharingMode::EXCLUSIVE)
+             .initial_layout(vk::ImageLayout::UNDEFINED);
+ 

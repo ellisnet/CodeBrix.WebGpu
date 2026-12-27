@@ -1,0 +1,121 @@
+CodeBrix patch 0026 - render bundle encoders keep what they record, and a failed finish is a device error
+(wgpu-native/src/lib.rs)
+
+WHAT: a render bundle encoder holds its own reference to every bind group, pipeline, vertex, index and indirect
+buffer passed to it, until wgpuRenderBundleEncoderFinish or its own release. wgpu-core records only their ids and
+looks them up at finish: releasing one of them in between ended the process ("BindGroup[Id(0,1)] does not exist").
+wgpuRenderBundleEncoderFinish reports invalid commands through the device's error path and returns an invalid
+bundle, as wgpu-core makes it; it aborted the process.
+WHY: WebGPU lets an application release an object as soon as it is recorded; render and compute passes already
+allow it. An invalid bundle is a validation error like every other invalid object.
+UPSTREAM: no fix exists: gfx-rs/wgpu-native trunk (418b61e84a, 2026-12-04) has the same code.
+CodeBrix's own change.
+
+--- a/wgpu-native/src/lib.rs
++++ b/wgpu-native/src/lib.rs
+@@ -276,6 +276,16 @@ impl Drop for WGPURenderBundleImpl {
+ pub struct WGPURenderBundleEncoderImpl {
+     context: Arc<Context>,
+     encoder: *mut Option<*mut wgc::command::RenderBundleEncoder>,
++    error_sink: ErrorSink,
++    // CodeBrix (patches/0026): the objects the recorded commands name. wgpu-core looks their ids up
++    // at finish only, so they must live until then, released by the application or not.
++    resources: Mutex<Vec<Arc<dyn std::any::Any>>>,
++}
++impl WGPURenderBundleEncoderImpl {
++    unsafe fn keep<T: 'static>(&self, handle: *const T) {
++        Arc::increment_strong_count(handle);
++        self.resources.lock().push(Arc::from_raw(handle));
++    }
+ }
+ impl Drop for WGPURenderBundleEncoderImpl {
+     fn drop(&mut self) {
+@@ -2527,9 +2537,9 @@ pub unsafe extern "C" fn wgpuDeviceCreateRenderBundleEncoder(
+     device: native::WGPUDevice,
+     descriptor: Option<&native::WGPURenderBundleEncoderDescriptor>,
+ ) -> native::WGPURenderBundleEncoder {
+-    let (device_id, context) = {
++    let (device_id, context, error_sink) = {
+         let device = device.as_ref().expect("invalid device");
+-        (device.id, &device.context)
++        (device.id, &device.context, &device.error_sink)
+     };
+     let descriptor = descriptor.expect("invalid descriptor");
+ 
+@@ -2554,6 +2564,8 @@ pub unsafe extern "C" fn wgpuDeviceCreateRenderBundleEncoder(
+         Ok(encoder) => Arc::into_raw(Arc::new(WGPURenderBundleEncoderImpl {
+             context: context.clone(),
+             encoder: Box::into_raw(Box::new(Some(Box::into_raw(Box::new(encoder))))),
++            error_sink: error_sink.clone(),
++            resources: Mutex::new(Vec::new()),
+         })),
+         Err(cause) => {
+             handle_error_fatal(cause, "wgpuDeviceCreateRenderBundleEncoder");
+@@ -3785,6 +3797,7 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderDrawIndexedIndirect(
+     let encoder = encoder.expect("invalid render bundle");
+     let encoder = encoder.as_mut().unwrap();
+ 
++    bundle.keep(indirect_buffer);
+     bundle_ffi::wgpu_render_bundle_draw_indexed_indirect(
+         encoder,
+         indirect_buffer_id,
+@@ -3807,6 +3820,7 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderDrawIndirect(
+     let encoder = encoder.expect("invalid render bundle");
+     let encoder = encoder.as_mut().unwrap();
+ 
++    bundle.keep(indirect_buffer);
+     bundle_ffi::wgpu_render_bundle_draw_indirect(encoder, indirect_buffer_id, indirect_offset);
+ }
+ 
+@@ -3829,8 +3843,16 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderFinish(
+     };
+ 
+     let (render_bundle_id, error) = context.render_bundle_encoder_finish(*encoder, &desc, None);
++    // CodeBrix (patches/0026): the bundle holds what it needs itself now.
++    drop(mem::take(&mut *bundle.resources.lock()));
+     if let Some(cause) = error {
+-        handle_error_fatal(cause, "wgpuRenderBundleEncoderFinish");
++        // CodeBrix (patches/0026): the device's error path; it ended the process.
++        handle_error(
++            &bundle.error_sink,
++            cause,
++            desc.label,
++            "wgpuRenderBundleEncoderFinish",
++        );
+     }
+ 
+     Arc::into_raw(Arc::new(WGPURenderBundleImpl {
+@@ -3900,6 +3922,9 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderSetBindGroup(
+     let encoder = encoder.expect("invalid render bundle");
+     let encoder = encoder.as_mut().unwrap();
+ 
++    if !group.is_null() {
++        bundle.keep(group);
++    }
+     bundle_ffi::wgpu_render_bundle_set_bind_group(
+         encoder,
+         group_index,
+@@ -3923,6 +3948,7 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderSetIndexBuffer(
+     let encoder = encoder.expect("invalid render bundle");
+     let encoder = encoder.as_mut().unwrap();
+ 
++    bundle.keep(buffer);
+     bundle_ffi::wgpu_render_bundle_set_index_buffer(
+         encoder,
+         buffer_id,
+@@ -3947,6 +3973,7 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderSetPipeline(
+     let encoder = encoder.expect("invalid render bundle");
+     let encoder = encoder.as_mut().unwrap();
+ 
++    bundle.keep(pipeline);
+     bundle_ffi::wgpu_render_bundle_set_pipeline(encoder, pipeline_id);
+ }
+ 
+@@ -3965,6 +3992,7 @@ pub unsafe extern "C" fn wgpuRenderBundleEncoderSetVertexBuffer(
+     let encoder = encoder.expect("invalid render bundle");
+     let encoder = encoder.as_mut().unwrap();
+ 
++    bundle.keep(buffer);
+     bundle_ffi::wgpu_render_bundle_set_vertex_buffer(
+         encoder,
+         slot,

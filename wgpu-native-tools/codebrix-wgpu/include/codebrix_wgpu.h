@@ -328,7 +328,7 @@ typedef struct WGPUCodebrixVulkanAdoptRequirements {
 typedef struct WGPUCodebrixFaultCallbacks {
     /** Called for every uncaptured error, after the device's own uncaptured-error callback. */
     WGPUUncapturedErrorCallbackInfo uncapturedErrorCallbackInfo;
-    /** Called after the device's own device-lost callback, and once when wgpuCodebrixDevicePoll first sees the device lost. */
+    /** Called once for a loss, after the device's own device-lost callback; a listener added later when wgpuCodebrixDevicePoll sees the device lost. */
     WGPUDeviceLostCallbackInfo deviceLostCallbackInfo;
 } WGPUCodebrixFaultCallbacks WGPU_STRUCTURE_ATTRIBUTE;
 
@@ -409,7 +409,10 @@ WGPU_EXPORT WGPUStatus wgpuCodebrixGetStructLayout(WGPUStringView structName, si
 WGPU_EXPORT WGPUBackendType wgpuCodebrixDeviceGetBackend(WGPUDevice device) WGPU_FUNCTION_ATTRIBUTE;
 /** Fills @ref WGPUCodebrixVulkanDeviceInfo for a device on the Vulkan backend. */
 WGPU_EXPORT WGPUStatus wgpuCodebrixDeviceGetVulkanInfo(WGPUDevice device, WGPUCodebrixVulkanDeviceInfo * info) WGPU_FUNCTION_ATTRIBUTE;
-/** Fills @ref WGPUCodebrixVulkanTextureInfo for a texture on the Vulkan backend. */
+/**
+ * Fills @ref WGPUCodebrixVulkanTextureInfo for a texture on the Vulkan backend. From this call on the image
+ * survives a loss of the device, until the texture's last release or wgpuTextureDestroy.
+ */
 WGPU_EXPORT WGPUStatus wgpuCodebrixTextureGetVulkanInfo(WGPUTexture texture, WGPUCodebrixVulkanTextureInfo * info) WGPU_FUNCTION_ATTRIBUTE;
 /** Fills @ref WGPUCodebrixD3d12DeviceInfo for a device on the Direct3D 12 backend. */
 WGPU_EXPORT WGPUStatus wgpuCodebrixDeviceGetD3d12Info(WGPUDevice device, WGPUCodebrixD3d12DeviceInfo * info) WGPU_FUNCTION_ATTRIBUTE;
@@ -446,7 +449,10 @@ WGPU_EXPORT WGPUStatus wgpuCodebrixVulkanGetAdoptRequirements(WGPUCodebrixVulkan
 WGPU_EXPORT void wgpuCodebrixVulkanAdoptRequirementsFreeMembers(WGPUCodebrixVulkanAdoptRequirements codebrixVulkanAdoptRequirements) WGPU_FUNCTION_ATTRIBUTE;
 /** Adds a fault listener (runs after the device's own callbacks); returns its id, 0 on failure. */
 WGPU_EXPORT uint64_t wgpuCodebrixDeviceAddFaultListener(WGPUDevice device, WGPUCodebrixFaultCallbacks const * callbacks) WGPU_FUNCTION_ATTRIBUTE;
-/** Removes a fault listener; when it returns the listener is not running and is never called again. */
+/**
+ * Removes a fault listener; when it returns the listener is not running and is never called again.
+ * device may be NULL or released already: it is only compared.
+ */
 WGPU_EXPORT WGPUStatus wgpuCodebrixDeviceRemoveFaultListener(WGPUDevice device, uint64_t listenerId) WGPU_FUNCTION_ATTRIBUTE;
 /**
  * Process-wide opt-in to IEEE floating point (no fast math) for WGSL compiled to Metal; applies to

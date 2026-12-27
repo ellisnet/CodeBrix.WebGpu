@@ -26,7 +26,10 @@ public sealed class ModuleRenderer
     /// <summary>The generated Rust file.</summary>
     public const string RustPath = IncludeFolder + "/codebrix_wgpu_procs.rs";
 
-    /// <summary>The generated status table compiled into the native library (behind wgpuCodebrixGetProcStatus).</summary>
+    /// <summary>
+    /// The generated status table compiled into the native library (behind wgpuCodebrixGetProcStatus), with the
+    /// lookup of a function's address by its C name (behind wgpuGetProcAddress).
+    /// </summary>
     public const string NativeStatusPath = "wgpu-native-tools/codebrix-wgpu/src/proc_status.rs";
 
     /// <summary>The C name of the static status table initializer (C header) / constant (Rust).</summary>
@@ -113,7 +116,17 @@ public sealed class ModuleRenderer
                 .Append(((int)entry.Backend).ToString(CultureInfo.InvariantCulture)).Append("), // ").Append(entry.Function.CName).Append('\n');
         }
 
-        b.Append("];\n");
+        b.Append("];\n\n");
+        b.Append("/// The address of an exported function by its C name (wgpuGetProcAddress); None for any other name.\n");
+        b.Append("pub fn proc_address(name: &str) -> Option<*const ()> {\n");
+        b.Append("    use crate::codebrix::*;\n    use wgpu_native::{logging::*, unimplemented::*, *};\n");
+        b.Append("    Some(match name {\n");
+        foreach (ProcEntry entry in interop.Procs)
+        {
+            b.Append("        \"").Append(entry.Function.CName).Append("\" => ").Append(entry.Function.CName).Append(" as *const (),\n");
+        }
+
+        b.Append("        _ => return None,\n    })\n}\n");
         return b.ToString();
     }
 

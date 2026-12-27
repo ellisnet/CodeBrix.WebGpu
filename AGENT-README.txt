@@ -268,6 +268,9 @@ data pointers, choose a CallbackMode, then pump:
     WebGpu.BufferMapAsync(buffer, MapMode.Read, 0, size, info);
     while (done == 0) WebGpu.DevicePoll(device, 1, null);   // 1 = wait
 
+After ANY map check the range for null before copying, also after Success: the
+device may be gone by then (DEVICE LIFETIME).
+
 Adapter and device requests complete through WebGpu.InstanceProcessEvents.
 To pass a managed object as user data, use GCHandle.ToIntPtr / FromIntPtr.
 An exception must never escape an UnmanagedCallersOnly method.
@@ -283,6 +286,10 @@ A DevicePoll wait that fails (a submission index this device never returned)
 returns 0 and reports the reason through the same path (InstanceProcessEvents
 reaches no device, so a polling failure there is only logged; use
 WebGpu.PollDevice for a structured result).
+
+The callback's userdata must live until the device's LAST DeviceRelease has
+returned. That release destroys the device: read DEVICE LIFETIME below before
+you write any clean-up code.
 
 THE CODEBRIX EXTRAS (native-device access)
 
@@ -304,7 +311,10 @@ Vulkan (Linux, Android, Windows-on-Vulkan):
         // vkGetInstanceProcAddr, enabled instance and device extensions
         // (CodebrixName arrays). Owned by wgpu; valid while the device lives.
     Status CodebrixTextureGetVulkanInfo(Texture, CodebrixVulkanTextureInfo*);
-        // VkImage, VkFormat, sample count
+        // VkImage, VkFormat, sample count. The images of colour targets
+        // (TextureUsage.RenderAttachment, 1 sample, not a depth format) are
+        // created with VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT too, for renderers
+        // that need it to draw into them (Skia's Graphite)
     Texture CodebrixDeviceCreateTextureFromVulkanImage(Device, void* vkImage,
         TextureDescriptor*, CodebrixTextureState initialState);
     Status CodebrixInstanceAdoptVulkanDevice(Instance, CodebrixVulkanAdoptDescriptor*,
@@ -369,12 +379,16 @@ Fault listeners (a host-owned fault dispatcher on a device someone else owns):
         event Action<DeviceLostReason, string> DeviceLost;
         ulong Id { get; }
         // Runs AFTER the device's own callbacks, never instead of them (with
-        // the engine's default handler - which ends the process - just before
-        // it). DeviceLost also fires once when PollDevice first sees the device
-        // lost. Raised on the thread that found the fault with the device's
-        // error sink locked: keep handlers short, never call WebGpu functions
-        // on that device or dispose a listener inside them. Dispose = removed;
-        // no handler runs afterwards.
+        // the engine's default handler - which only logs - just before
+        // it); alone for the errors of a lost device, which are logged when
+        // nobody listens. DeviceLost fires once per device: for a loss, DeviceDestroy or
+        // the last DeviceRelease; a listener attached later hears it when
+        // PollDevice sees the device lost. Raised on the thread that found the
+        // fault, an UncapturedError with the device's error sink locked: keep
+        // handlers short, never call WebGpu functions on that device or
+        // dispose a listener inside them. After Dispose no handler runs. A
+        // listener holds NO reference to the device; Dispose it at any time,
+        // before, during or after the last DeviceRelease.
     (raw: ulong CodebrixDeviceAddFaultListener(Device, CodebrixFaultCallbacks*)
         -> listener id, 0 on failure; Status CodebrixDeviceRemoveFaultListener(Device, ulong))
 
@@ -431,6 +445,282 @@ CodebrixGetStructLayout, CodebrixGetProcStatus (all wrapped by
 CodeBrixWebGpuNative).
 
 
+DEVICE LIFETIME: RELEASING A DEVICE DESTROYS IT
+===============================================
+
+THE RULE. The LAST WebGpu.DeviceRelease of a device destroys it, as webgpu.h
+defines: it waits for the submitted GPU work, frees the device's buffers and
+textures and runs the device-lost callback. From then on its queue, buffers,
+textures, encoders and mapped memory do not work any more, no other object
+keeps the device usable, and the only calls left to make are *Release calls.
+One thing survives: a VkImage you were given (NATIVE IMAGES below).
+
+"Last" counts references: AdapterRequestDevice and the adopt functions hand
+out one, DeviceAddRef adds one, DeviceRelease drops one. A queue handle, a
+buffer, a texture, a configured surface or a WebGpuFaultListener is NOT a
+reference to the device: none of them delays its destruction.
+
+ORDER OF RELEASE
+
+  1. Finish: stop submitting, let pending map and work-done callbacks run
+     (DevicePoll), copy results out, BufferUnmap, save pipeline cache data.
+  2. Dispose every WebGpuFaultListener you attached (or later: it is safe at
+     any time, and one still attached hears the release).
+  3. Release the children: frame textures, surfaces, passes, encoders, command
+     buffers, bind groups, pipelines, shader modules, views, textures, buffers.
+  4. QueueRelease, then DeviceRelease.
+  5. AdapterRelease (allowed at any time after the device request), and
+     InstanceRelease LAST.
+
+  Why the children first: while the device lives, a call made too late is an
+  error your callback or an error scope reports; after it, it is only a line in
+  the log, a null pointer or worse (the table below). A child released AFTER
+  the device is safe, in any order, even after the instance - and it is still
+  REQUIRED: the memory of buffers and textures goes with the device, but the
+  driver's device and the memory pools on it live until the last child, queue
+  handle and surface is released. One forgotten child keeps them until the
+  process ends.
+  Why the instance last: its last release cancels the device-lost callbacks of
+  devices that still live (DeviceLostReason.CallbackCancelled). Such a device
+  goes on working, but that callback is not told of a later loss.
+
+HOW LONG THE RELEASE BLOCKS. The last DeviceRelease waits until ALL submitted
+work of the device has finished, without a time limit; earlier releases and
+DeviceDestroy return at once. To bound it, wait first and release when idle:
+
+    CodebrixPollResult state = WebGpu.PollDevice(device, true, TimeSpan.FromSeconds(5));
+    if (state == CodebrixPollResult.QueueEmpty) WebGpu.DeviceRelease(device);
+
+OpenGL alone gives up after about two seconds, logs "wgpuDeviceRelease: ...
+Timed out trying to wait for the given submission index." and destroys the
+device all the same; the last QueueRelease then waits some seconds more and
+ENDS THE PROCESS when the work is still not done. On OpenGL always poll until
+QueueEmpty before you release.
+
+AFTER THE LAST RELEASE: WHAT EACH CALL DOES. "Logged error" = nothing happens
+but a LogLevel.Warn message (see WHERE THE ERRORS GO).
+
+  The DEVICE handle itself, in any call     never pass it again: the process
+    (DeviceGetQueue, DeviceCreate*,         ends ("Device[Id(...)] does not
+    DevicePoll, PollDevice, DeviceDestroy,  exist" on stderr) or memory is
+    a second DeviceRelease, ...)            corrupted silently
+  QueueSubmit                               logged error, nothing runs
+  QueueSubmitForIndex                       logged error; the index returned is
+                                            never reached
+  QueueWriteBuffer, QueueWriteTexture       logged error, nothing is written
+  QueueOnSubmittedWorkDone                  no error; the callback runs only
+                                            inside the last QueueRelease, with
+                                            Success
+  BufferMapAsync                            the callback runs inside the call
+                                            with MapAsyncStatus.Error, and a
+                                            logged error
+  BufferGetMappedRange,                     NULL, and a LogLevel.Error message -
+    BufferGetConstMappedRange               also for a buffer that was mapped
+                                            before the release, and while
+                                            BufferGetMapState still says Mapped
+  BufferReadMappedRange,                    Status.Error and the same message
+    BufferWriteMappedRange
+  a pointer a mapped range returned BEFORE  dead: do not read or write through
+                                            it, that can end the process
+  BufferUnmap                               logged error; the state is Unmapped
+  TextureCreateView                         logged error; the view returned is
+                                            not null but invalid (release it)
+  recording into an encoder or a pass,      not reported; the error comes from
+    beginning or ending a pass              CommandEncoderFinish
+  CommandEncoderFinish                      logged error; the command buffer is
+                                            not null but invalid (release it)
+  RenderBundleEncoderFinish                 logged error; the bundle is not null
+                                            but invalid (release it)
+  ComputePipelineGetBindGroupLayout         a layout, no error
+  CodebrixPipelineCacheGetData              0: read the data before
+  CodebrixTextureGetVulkanInfo              Status.Error (an image it returned
+                                            before is still valid: NATIVE IMAGES)
+  BufferGetSize / GetUsage, TextureGet*,    still answer
+    QuerySetGetCount,
+    QueueGetTimestampPeriod,
+    ShaderModuleGetCompilationInfo
+  BufferDestroy, TextureDestroy,            nothing, no error
+    QuerySetDestroy
+  every *Release of a child or the queue    safe, and required
+
+MAPPED MEMORY: ALWAYS CHECK THE RANGE FOR NULL. After ANY map, test the
+pointer of BufferGetConstMappedRange / BufferGetMappedRange before you copy,
+even when the map callback said MapAsyncStatus.Success: the device may have
+been lost, destroyed or released in between. A native copy from null (memcpy,
+FastMemory.Copy) ends the process; a read in C# throws NullReferenceException.
+A map that is still PENDING when the device is destroyed (last DeviceRelease,
+or DeviceDestroy and the next poll) or lost calls back with
+MapAsyncStatus.Aborted, and BufferGetMapState says Unmapped. So does one ended by
+BufferUnmap or BufferRelease, inside that call: do not touch the buffer there.
+(Natives without patch "0041-wgpu-native-abort-pending-maps" reported Success for
+the first two, with a null range.)
+
+WHERE THE ERRORS GO. After the release the uncaptured-error callback does not
+run any more. An error of the device's children then goes to
+  * an error scope that was still open at the release: swallowed, because
+    nobody can pop it any more - pop every scope you push;
+  * otherwise the fault listeners that were not disposed, as
+    ErrorType.Validation (a device without an uncaptured-error callback logs it
+    as well);
+  * otherwise the log: LogLevel.Warn, "an error of a lost device: Validation
+    Error ... In wgpuQueueSubmit ... Parent device is lost" (or "Buffer with
+    '...' label has been destroyed"). SetLogCallback alone shows it.
+
+SHARING ONE DEVICE BETWEEN OWNERS. Every owner takes a reference of the DEVICE
+and drops it when it is done; the device lives until the last one goes, on any
+thread, and nobody has to know who that is:
+
+    WebGpu.DeviceAddRef(device);       // the one that keeps the device alive
+    WebGpu.QueueAddRef(queue);         // keeps the handle valid, not the device
+    // ... use both for as long as you like ...
+    WebGpu.QueueRelease(queue);
+    WebGpu.DeviceRelease(device);      // destroys the device if it is the last
+
+  Taking a reference of the queue, a buffer or a texture alone is NOT enough:
+  the handle stays valid, but it stops working when the device's owner lets go.
+  An owner that must end the device for everybody calls DeviceDestroy and then
+  its own DeviceRelease; the others see a lost device.
+
+THE DEVICE-LOST CALLBACK AND THE FAULT LISTENERS. Each runs once per device:
+
+  What happens                      Device-lost callback   WebGpuFaultListener
+  last DeviceRelease                Destroyed, device      Destroyed
+                                    NULL, inside that
+                                    call, on its thread
+  DeviceDestroy, then a poll        Destroyed, device      Destroyed
+    that finds the queue empty      not null, inside the
+                                    poll
+  DeviceDestroy, then the last      Destroyed, device      Destroyed
+    DeviceRelease without a poll    NULL, once
+  the loss was reported before      nothing more           nothing more
+    the last DeviceRelease
+  a DeviceRelease that is not       nothing                nothing
+    the last one
+  last InstanceRelease while the    CallbackCancelled;     nothing; Destroyed
+    device lives                    nothing afterwards     at the last
+                                                           DeviceRelease
+
+  * Destroyed and CallbackCancelled are the application's own doing, not a
+    fault: only DeviceLostReason.Unknown is a lost GPU.
+  * The callback runs with nothing locked and may release other objects. At the
+    last release its device argument is null: test it before any use.
+  * USERDATA. Free the userdata of DeviceLostCallbackInfo and
+    UncapturedErrorCallbackInfo only after the LAST DeviceRelease has returned.
+    When another owner may hold a reference you cannot know when that is: pass
+    an integer id you look up in a table instead of a GCHandle or a pointer.
+    Free the userdata of a map or work-done callback only after that callback
+    has run; pending ones run inside the last DeviceRelease, before the
+    device-lost callback.
+  * A LISTENER HOLDS NO REFERENCE and does not delay the device's destruction.
+    Dispose a WebGpuFaultListener whenever you like: before the last release,
+    after it (it then hears the Destroyed of that release), or while another
+    thread makes it. Only Attach needs a living device: on somebody else's
+    device call DeviceAddRef first when its owner may let go meanwhile. The raw
+    CodebrixDeviceRemoveFaultListener finds the listener by its id: pass
+    Device.Null (or the device, released or not).
+
+SURFACES. A configured surface does not keep its device alive. After the last
+release SurfaceGetCurrentTexture returns the status Error and no texture,
+SurfacePresent returns Status.Error, and the reason is logged.
+SurfaceUnconfigure, SurfaceRelease and TextureRelease of a frame still held are
+safe in any order. To go on, request a new device from the same instance and
+call SurfaceConfigure with it; SurfaceUnconfigure is not needed first. Release a
+surface you no longer use: SurfaceUnconfigure alone does not free what the old
+device left behind.
+
+NATIVE IMAGES. When you use a texture's native image with another renderer:
+  * Vulkan: from the first CodebrixTextureGetVulkanInfo on, the VkImage and its
+    memory survive a loss of the device - a real one, DeviceDestroy or the last
+    DeviceRelease - and stay valid until the texture's LAST TextureRelease, or
+    TextureDestroy. For WebGPU the texture is as dead as every other. All other
+    textures, and all buffers, are freed at the loss.
+  * So hold a reference of the texture (TextureAddRef) until your own GPU work on
+    the image has FINISHED, then release it: the release frees the image at once
+    and does not wait for work the engine does not know of. The order against
+    the queue, the device and the instance does not matter, the texture may go
+    last: it keeps the VkDevice. Release what else you made on that VkDevice
+    (an adopted WebGPU device, for example) before it.
+  * Only the image survives. A VkImageView of the engine and the contents of
+    unsubmitted WebGPU commands do not.
+  * Direct3D 12 and Metal: ID3D12Resource and MTLTexture count references. Take
+    one of your own (AddRef, retain) as long as you use the object.
+  * A surface's texture belongs to its swapchain; none of this holds for it.
+
+ADOPTED DEVICES (CodebrixInstanceAdoptVulkanDevice, CodebrixInstanceAdoptMetalDevice).
+The last release ends the WebGPU device only: the application's own native
+device, its queue and the images you wrapped as textures are untouched and go
+on working, with their contents. It waits for the work submitted through the
+adopted device's queue, and everything above holds for the WebGPU objects made
+on it. Release ALL of them - children, queue, device, adapter - before you
+destroy the native device: the engine frees its own native objects on it with
+the last handle. An adopted device has no callbacks of its own; a listener
+hears its loss.
+
+THE MANAGED WRAPPERS of the higher packages own a reference and follow the
+rule; their Dispose is a DeviceRelease:
+  * WebGpuSkiaDevice.Dispose (CodeBrix.WebGpu.Skia): the SkiaSharp context it
+    created, its fault listener, then queue, device, adapter, instance.
+  * GraphicsContext.Dispose (CodeBrix.WebGpu.Graphics): its resources newest
+    first, then queue, device, adapter, instance. GraphicsContext.Wrap takes
+    its own references, so the wrapped owner may be disposed first.
+  * A Device or Queue you read from their properties is borrowed. After
+    Dispose do not pass it to any function - unless you called DeviceAddRef
+    (and QueueAddRef) before: then everything keeps working until your own
+    DeviceRelease. The wrapper's error handling ends with Dispose, however:
+    uncaptured errors are neither reported nor logged from then on (an adopted
+    device goes on logging them). Use error scopes.
+  * Raw objects you created on their device (WebGpu.DeviceCreateBuffer(
+    context.Device, ...)) are yours: release them, best before Dispose.
+
+RIGHT - finish, check, then children, queue, device, instance:
+
+    WebGpu.QueueSubmit(queue, 1, &commands);          // copies into readback
+    WebGpu.BufferMapAsync(readback, MapMode.Read, 0, 16, mapInfo);  // sets done
+    while (done == 0) WebGpu.DevicePoll(device, 1, null);
+    uint* data = done == 1 ? (uint*)WebGpu.BufferGetConstMappedRange(readback, 0, 16) : null;
+    if (data != null)                                 // null: the device is gone
+    {
+        Console.WriteLine(data[0]);
+        WebGpu.BufferUnmap(readback);
+    }
+    WebGpu.CommandBufferRelease(commands);
+    WebGpu.BufferRelease(readback);
+    WebGpu.QueueRelease(queue);
+    WebGpu.DeviceRelease(device);                     // the device-lost callback runs here
+    WebGpu.AdapterRelease(adapter);
+    WebGpu.InstanceRelease(instance);
+
+WRONG - the device goes first:
+
+    WebGpu.DeviceRelease(device);                     // the last one: destroys the device
+    WebGpu.QueueSubmit(queue, 1, &commands);          // logged error, nothing runs
+    WebGpu.BufferMapAsync(readback, MapMode.Read, 0, 16, mapInfo);  // callback: Error
+    uint* data = (uint*)WebGpu.BufferGetConstMappedRange(readback, 0, 16);  // null
+    Console.WriteLine(data[0]);                       // NullReferenceException; a native
+                                                      // copy would end the process
+
+COMING FROM EARLIER BUILDS OF THIS PACKAGE. The rule holds for a native whose
+CodeBrixWebGpuNative.BuildInfo.Patches contains
+"0027-wgpu-native-device-lost-callback". Before it, the last DeviceRelease
+only dropped the handle: the queue, buffers, textures, encoders and mapped
+ranges went on working, no device-lost callback ran for a release or a
+DeviceDestroy, and freeing its userdata before the release went unnoticed. Code
+that relied on that now shows up as:
+  * LogLevel.Warn messages with "an error of a lost device" and "Parent device
+    is lost": some code uses a queue, buffer, texture or encoder after the
+    release. The message names the function ("In wgpuQueueSubmit"). Move the
+    DeviceRelease behind it, or give that code its own DeviceAddRef.
+  * Black or stale output, or nothing drawn, without an exception or an error
+    callback: the same, unseen. Install SetLogCallback and look for the text.
+  * A crash while copying out of a mapped buffer: the range is null. Check it,
+    and finish read-backs before the release.
+  * A crash in, or a use of freed state by, your device-lost callback during
+    DeviceRelease: its userdata was freed too early, or it uses its device
+    argument, which is null.
+  * "Device lost" handling that starts on an ordinary shutdown: ignore
+    Destroyed and CallbackCancelled.
+
+
 SHARING CONTRACTS (hand-written, not generated)
 ===============================================
 
@@ -450,8 +740,8 @@ your own renderer to plug into the same consumers.
         Queue Queue { get; }           // the queue the owner submits to
         BackendType Backend { get; }   // Undefined without a device
         bool HasUncapturedErrorHandler { get; }
-            // false = the engine's default handler: any uncaptured error ENDS
-            // THE PROCESS (see LIMITS); check risky work in error scopes
+            // false = the engine's default handler: an uncaptured error is only
+            // logged (see LIMITS); check risky work in error scopes
 
     interface IWebGpuTextureTarget
         Texture Texture { get; }  TextureView TextureView { get; }
@@ -464,8 +754,10 @@ your own renderer to plug into the same consumers.
 
   Ownership: the source / target owns every handle; reading a property takes
   NO reference. Handles stay valid until the owner is disposed. A consumer
-  that keeps one longer takes its own reference (*AddRef) and releases only
-  that - then owner and consumer may be disposed in either order.
+  that keeps one longer takes its own reference of it (*AddRef) AND of the
+  device (DeviceAddRef - without that the handle stops working when the owner
+  releases the device, see DEVICE LIFETIME), and releases only those - then
+  owner and consumer may be disposed in either order.
 
   The pass protocol: BeginWebGpuPass makes the texture ready for WebGPU and
   returns an encoder the TARGET owns. Record EVERY command that uses the
@@ -615,8 +907,8 @@ allocation):
 
     partial struct CodebrixDeviceHandoff   // C WGPUCodebrixDeviceHandoff, 64 bytes
         uint Size, Version, ApiVersion; BackendType Backend;
-        uint Flags;       // FlagUncapturedErrorHandler (1): without it any
-                          // uncaptured error ENDS THE PROCESS - use error scopes
+        uint Flags;       // FlagUncapturedErrorHandler (1): without it an
+                          // uncaptured error is only logged - use error scopes
         uint Reserved; CodebrixProcTable* Procs;
         Instance Instance; Adapter Adapter; Device Device; Queue Queue;
         const uint CurrentVersion, FlagUncapturedErrorHandler;
@@ -647,8 +939,11 @@ allocation):
   Ownership: every handle is BORROWED. Device-level handles stay valid while
   the source keeps its device (until it is disposed); the frame's texture,
   view and encoder only for that pass. A module that keeps a handle longer
-  calls its *AddRef (wgpuDeviceAddRef, wgpuTextureAddRef, ...) and later
-  *Release - then owner and module may be disposed in either order.
+  calls its *AddRef (wgpuTextureAddRef, wgpuQueueAddRef, ...) AND
+  wgpuDeviceAddRef, and later the matching *Release, the device's last - then
+  owner and module may be disposed in either order. The device's last release
+  destroys it: a kept queue or texture alone is of no use (DEVICE LIFETIME;
+  it holds for native modules word for word).
 
   Per frame (no allocation):
 
@@ -674,18 +969,18 @@ PASS AND THREADING RULES (both routes)
   * Validation: errors in recorded commands surface when the target finishes
     the encoder at EndWebGpuPass (WebGpuSkiaTarget then submits nothing and
     throws WebGpuSkiaValidationException). Errors no scope catches go to the
-    device's uncaptured-error handler - or END THE PROCESS when the hand-off
-    has no FlagUncapturedErrorHandler. Wrap object creation in
+    device's uncaptured-error handler - or only to the engine's log when the
+    hand-off has no FlagUncapturedErrorHandler. Wrap object creation in
     wgpuDevicePushErrorScope / wgpuDevicePopErrorScope.
-  * The calls under LIMITS end the process from a module exactly as from C#:
-    the notes on the entries of codebrix_wgpu_procs.h / .rs and of
-    CodebrixProcTable mark them ("ABORTS: ...").
+  * LIMITS holds for a module exactly as for C#: the notes on the entries of
+    codebrix_wgpu_procs.h / .rs and of CodebrixProcTable say what a function
+    does not do ("UNSUPPORTED: ...", "NOTE: ...").
 
 CAPABILITY STATUS (export presence is not capability evidence). Every
 function-table entry has a status: Implemented, AbortsUnimplemented (calling
 it ends the process), AbortsOnError (ends the process on the inputs its note
-names), Unsupported (always fails), NotAvailableOnBackend (needs Vulkan /
-Direct3D 12 / Metal, which this native lacks). Ask the LOADED library -
+names), Unsupported (always fails or does nothing), NotAvailableOnBackend
+(needs Vulkan / Direct3D 12 / Metal, which this native lacks). Ask the LOADED library -
 wgpuCodebrixGetProcStatus(ordinal) (ordinal = table index for this
 signatureHash; CodeBrixWebGpuNative.GetProcStatus(symbol) from .NET) - rather
 than the header's static copy (WGPU_CODEBRIX_PROC_STATUS_TABLE /
@@ -701,7 +996,10 @@ standard webgpu.h callback-info types; wgpuCodebrixDeviceRemoveFaultListener)
 instead of replacing the owner's callbacks: listeners run after the owner's
 own callback, on the thread that discovered the fault, with the error sink
 locked - never call webgpu.h functions on that device or add/remove
-listeners from inside one. For a bounded wait that cannot end the process use
+listeners from inside one. A listener holds no reference: take
+wgpuDeviceAddRef while you add one. Removing it is safe at any time, also with
+a NULL device after the last wgpuDeviceRelease. For
+a bounded wait that cannot end the process use
 wgpuCodebrixDevicePoll (timeout, optional submission index, structured
 result).
 
@@ -780,11 +1078,14 @@ Double 256 numbers on the GPU (compute) - the shape of every WebGPU program:
             { Mode = CallbackMode.AllowProcessEvents, Callback = &Gpu.OnMapped, Userdata1 = &done };
         WebGpu.BufferMapAsync(readback, MapMode.Read, 0, (nuint)size, map);
         while (done == 0) WebGpu.DevicePoll(device, 1, null);
-        uint* result = (uint*)WebGpu.BufferGetConstMappedRange(readback, 0, (nuint)size);
+        uint* result = done == 1 ? (uint*)WebGpu.BufferGetConstMappedRange(readback, 0, (nuint)size) : null;
+        if (result == null) throw new InvalidOperationException("Not mapped, or the device is gone.");
         Console.WriteLine(result[255]);                          // 510
         WebGpu.BufferUnmap(readback);
 
-        // Release everything you created, newest first (each Release drops one reference).
+        // Release everything you created, newest first (each Release drops one reference):
+        // the device after everything made from it - its last release destroys it - and the
+        // instance last (see DEVICE LIFETIME).
         WebGpu.CommandBufferRelease(commands);
         WebGpu.ComputePassEncoderRelease(pass);
         WebGpu.CommandEncoderRelease(encoder);
@@ -911,56 +1212,144 @@ What the engine this package ships cannot do, and what to do instead. "Ends
 the process" means a native abort: no exception, no error callback, nothing
 an error scope can catch.
 
-  * UNIMPLEMENTED FUNCTIONS end the process when called (they are exported
-    only so the binding matches the C API):
-      GetProcAddress, InstanceWaitAny, DeviceCreateComputePipelineAsync,
-      DeviceCreateRenderPipelineAsync, DeviceGetAdapterInfo,
-      DeviceGetLostFuture, BufferGetMapState, BufferReadMappedRange,
-      BufferWriteMappedRange, ShaderModuleGetCompilationInfo,
-      InstanceGetWGSLLanguageFeatures, InstanceHasWGSLLanguageFeature,
-      SupportedWGSLLanguageFeaturesFreeMembers, GetInstanceFeatures,
-      HasInstanceFeature, SupportedInstanceFeaturesFreeMembers,
-      TextureGetTextureBindingViewDimension, ExternalTextureAddRef,
-      ExternalTextureRelease, ExternalTextureSetLabel, and every *SetLabel
-      function.
-    Instead: labels through the descriptors' Label; AdapterGetInfo (not
-    DeviceGetAdapterInfo); synchronous pipeline creation; BufferGetMappedRange
-    / BufferGetConstMappedRange and track the map state yourself; shader
-    diagnostics from an error scope around DeviceCreateShaderModule;
-    AllowProcessEvents / AllowSpontaneous callbacks pumped with
-    InstanceProcessEvents / DevicePoll (CallbackMode.WaitAnyOnly callbacks never run).
   * ERRORS THAT END THE PROCESS instead of reaching the error callback or an
-    error scope - validate before calling:
-      - QueueSubmit / QueueSubmitForIndex with an invalid command buffer
-        (one whose CommandEncoderFinish reported a validation error - finish
-        inside an error scope and do not submit on error), or with work that
-        uses a buffer while it is mapped, or a destroyed buffer or texture
-        (finish such work first, then unmap / destroy);
-      - RenderBundleEncoderFinish on a bundle whose commands fail validation;
-      - DeviceCreateRenderBundleEncoder with impossible colour / depth
-        formats or sample counts;
-      - BufferGetMappedRange / BufferGetConstMappedRange on a buffer that is
-        not mapped (or mapped for the other mode), or with an offset / size
-        that is misaligned (offset multiple of 8, size multiple of 4) or
-        outside the mapped range;
-      - InstanceCreateSurface with handles that do not belong together,
-        SurfaceConfigure with a configuration the surface's capabilities do
-        not allow, SurfaceGetCurrentTexture on an unconfigured surface.
-  * QuerySetDestroy followed by the normal QuerySetRelease ends the process
-    (the set is dropped twice). Never call QuerySetDestroy - release the set.
-  * The DEFAULT UNCAPTURED-ERROR HANDLER ends the process. A device requested
-    without DeviceDescriptor.UncapturedErrorCallbackInfo.Callback - and every
-    device made by CodebrixInstanceAdoptVulkanDevice / AdoptMetalDevice,
-    which cannot take one - aborts on the first validation error no error
-    scope catches. Always set the callback on devices you request; on adopted
-    devices, wrap object creation and other risky calls in error scopes.
+    error scope. No function does so merely by being called, and wrong sizes,
+    states, formats and configurations are reported. What is left are
+    arguments that no valid program passes:
+      - a null handle where one is required, a released handle, or a handle
+        of another instance (surfaces check the instance, other objects do
+        not);
+      - on OpenGL, the last QueueRelease while the GPU is stuck (see DEVICE
+        LIFETIME);
+      - a value that is no member of its enum, an Undefined where WebGPU has
+        no default (LoadOp, StoreOp, IndexFormat, VertexFormat, the format of
+        a texture), MapMode.None, a layout or bind group entry that names no
+        resource, a shader module descriptor without a source;
+      - VertexBufferLayout with StepMode.Undefined and no attributes (an
+        unused slot): this engine has no unused slots.
+  * FUNCTIONS THAT ALWAYS FAIL or do nothing (status Unsupported):
+      - every *SetLabel function does nothing: set labels through the
+        descriptors' Label;
+      - InstanceWaitAny returns WaitStatus.Error and DeviceGetLostFuture the
+        null future: the engine has no futures, every asynchronous function
+        returns Future.Id 0. It ignores CallbackMode: a callback runs inside
+        the call that asks for it, or while InstanceProcessEvents, DevicePoll
+        or QueueSubmit runs, or inside the call that ends its object
+        (BufferUnmap, the last BufferRelease, QueueRelease or DeviceRelease).
+        Pump with the first two;
+      - ExternalTextureAddRef / ExternalTextureRelease do nothing: no function
+        creates an external texture.
+  * LOGGED, NOT REPORTED. These write their reason to the engine's log only:
+    install SetLogCallback while developing.
+      - A device without DeviceDescriptor.UncapturedErrorCallbackInfo.Callback
+        - and every device made by CodebrixInstanceAdoptVulkanDevice /
+        AdoptMetalDevice, which cannot take one - only logs the errors no
+        error scope catches. Set the callback on devices you request; on
+        adopted devices use error scopes or a WebGpuFaultListener.
+      - BufferGetMappedRange / BufferGetConstMappedRange return null, and
+        BufferReadMappedRange / BufferWriteMappedRange Status.Error, when the
+        buffer is not mapped or the range is misaligned (offset multiple of
+        8, size multiple of 4) or outside the mapped range - and when its
+        device is lost, destroyed or released, even after a map callback with
+        Success: always check. A write also
+        needs a buffer mapped for writing; BufferGetMappedRange does not
+        check that, so never write through its pointer to a buffer mapped for
+        reading.
+      - InstanceCreateSurface returns the null surface when the window's
+        handles are missing, do not belong together or are refused by the
+        driver (on Android: the window still has another surface).
+      - SurfaceGetCurrentTexture returns SurfaceGetCurrentTextureStatus.Error
+        and no texture for a surface that is not configured, whose last
+        texture is neither presented nor released, or whose device is lost.
+      - CreateInstance returns the null instance when timed waits
+        (InstanceLimits.TimedWaitAnyMaxCount) or an instance feature the
+        engine lacks are required (GetInstanceFeatures lists those it has).
+  * CALLED BACK INSIDE THE CALL: adapter and device
+    requests, DeviceCreateComputePipelineAsync / DeviceCreateRenderPipelineAsync
+    (the pipeline is built inside the call; a failure goes to the callback
+    only) and ShaderModuleGetCompilationInfo (errors only: the engine has no
+    warnings).
+  * REQUIRED FEATURES: a device request with a feature the engine does not know
+    fails and names the value. FeatureName.TextureFormatsTier1 / 2 and
+    TextureComponentSwizzle are among them. Chained structs the engine does
+    not know are ignored, here as everywhere.
+  * SUBGROUPS: FeatureName.Subgroups is WebGPU's standard feature, and every
+    shader the WGSL standard allows with `enable subgroups;` compiles, with
+    subgroup_id and num_subgroups too (WGSLLanguageFeatureName.SubgroupId).
+    NativeFeature.Subgroup is the same thing: a device requested with either
+    one has both. (Only a Vulkan driver with 16-bit floats but no subgroup
+    operations on them offers NativeFeature.Subgroup alone.)
+      - Offered on Vulkan and Metal where the driver has the operations, never
+        on GL. On Direct3D 12 only with the DirectX shader compiler: by itself
+        the engine looks for dxcompiler.dll where Windows looks for DLLs;
+        InstanceExtras.Dx12ShaderCompiler = Dx12Compiler.Dxc with DxcPath
+        names it.
+      - Accepted beyond the standard: the operations without the directive, in
+        non-uniform control flow (the uniformity rules are not checked, so
+        the diagnostic subgroup_uniformity never triggers), subgroupBarrier
+        (NativeFeature.SubgroupBarrier) and vertex shaders
+        (NativeFeature.SubgroupVertex).
+      - On Direct3D 12 a shader that uses subgroup_id or num_subgroups counts
+        its subgroups when it starts: 4 bytes of workgroup memory and one or
+        two barriers.
+      - `enable subgroup_size_control;` is another feature, which the engine
+        does not have.
+  * QueueSubmit / QueueSubmitForIndex of an invalid or already submitted command
+    buffer, or of work that uses a mapped buffer or a destroyed buffer or
+    texture, is a Validation error of the device; nothing of that call runs.
+    The index QueueSubmitForIndex then returns is one no wait accepts until a
+    later submission succeeds.
+  * RenderBundleEncoderFinish on invalid commands is a Validation error too; the
+    bundle it returns is invalid. After the last release of the device it does
+    the same, with an error that is only logged. So is DeviceCreateRenderBundleEncoder with
+    impossible formats or sample counts; no pass accepts the bundle of the
+    encoder it returns.
+  * SurfaceConfigure with a configuration the surface's capabilities do not allow
+    is a Validation error of the device, and the surface is unconfigured until a
+    configuration succeeds. Configuring, unconfiguring or releasing a surface
+    destroys its current texture, released or not.
+  * On Android a surface's texture always has the orientation of the window.
+    Configure it with the window's width and height and draw upright. When the
+    screen is turned away from the panel's own orientation, Android turns each
+    presented frame, in the display hardware or in its compositor; the engine
+    does not turn it in advance (no pre-rotation), and an application is not
+    told which of the two does it. The Vulkan validation layer then reports
+    WARNING-Swapchain-PreTransform once per swapchain: a performance hint, not
+    an error. To see who does it on a connected device, read the table "HWC
+    layers" of "adb shell dumpsys SurfaceFlinger" while the application
+    presents: DEVICE is the display hardware, CLIENT the compositor on the GPU.
+    CLIENT also in the panel's own orientation means that the turning adds no
+    step.
+  * SetVertexBuffer / SetIndexBuffer with a size of 0 is a Validation error (WebGPU
+    allows it): use Constants.WholeSize or the size of the data.
+  * DeviceStartGraphicsDebuggerCapture always returns 1, with or without a
+    graphics debugger: the engine does not say whether a capture started.
+  * QuerySetDestroy frees nothing early: the set's memory is freed with the last
+    QuerySetRelease, and using the set after the destroy is not reported.
+  * TextureGetTextureBindingViewDimension is always Undefined, WebGPU's answer
+    on a core device.
   * Experimental native features (NativeFeature.RayQuery,
     NativeFeature.CooperativeMatrix) are never enabled by the engine: a
     device request that requires one fails, even when the adapter lists it.
-  * Device loss is not delivered through DeviceLostCallbackInfo: using a
-    destroyed device reports a Validation error through the uncaptured-error
-    callback instead. WebGpu.PollDevice reports CodebrixPollResult.DeviceLost
-    (and fault listeners' DeviceLost then fires once).
+  * DEVICE LOSS. DeviceLostCallbackInfo.Callback runs exactly once per device,
+    whatever its Mode, inside the call that finds the loss:
+      - DeviceLostReason.Unknown for a real loss (the message is the driver's);
+      - Destroyed after DeviceDestroy, at the first InstanceProcessEvents /
+        DevicePoll / PollDevice that finds the queue empty;
+      - Destroyed with a NULL device when the last reference is released, which
+        destroys the device (DEVICE LIFETIME says what then becomes of its
+        objects and when the callback's userdata may be freed);
+        in all three cases maps that are still pending call back first, with
+        MapAsyncStatus.Aborted, and work-done callbacks with Success;
+      - CallbackCancelled when the instance's last reference is released before
+        the device's. The device is NOT lost then, and a later loss is not
+        reported to this callback: release the instance last.
+    A device request that fails does not call it. Until the callback has run,
+    using a destroyed device is a Validation error; afterwards the
+    uncaptured-error callback does not run any more (error scopes and fault
+    listeners still get the errors, otherwise the log names them). Without a
+    callback a loss is only logged, a destroyed device at LogLevel.Info. To go
+    on, request a new device; a surface can be configured with it.
   * DeviceCreateShaderModuleSpirV (passthrough) needs a feature this engine
     does not expose; use ShaderModuleDescriptor + ShaderSourceSPIRV.
   * Debug groups and markers recorded into render bundles are dropped;
@@ -973,9 +1362,9 @@ COMMON PITFALLS TO AVOID
 
   * NOT CALLING EnsureLoaded. Imports work without it, but only EnsureLoaded
     checks the contract version and every struct layout.
-  * CALLING A FUNCTION THE ENGINE DOES NOT IMPLEMENT, or relying on an
-    error scope for the errors listed under LIMITS: both end the process.
-    Read LIMITS before using a function for the first time.
+  * RELYING ON AN ERROR SCOPE for the errors LIMITS lists as ending the
+    process, or on a function it lists as always failing. Read LIMITS before
+    using a function for the first time.
   * Fatal native panics also abort the process: passing a null handle where a
     valid one is required ("invalid device"), or an invalid enum value, is not
     a recoverable error. Check IsNull on every handle you create.
@@ -989,6 +1378,13 @@ COMMON PITFALLS TO AVOID
   * Every Create* / Get* that returns an object handle gives you a reference;
     release it with the matching *Release. Struct results with API-allocated
     members (AdapterInfo, SupportedFeatures, ...) need their *FreeMembers.
+  * RELEASING THE DEVICE TOO EARLY. The last DeviceRelease destroys the device:
+    whatever still uses its queue, buffers or textures afterwards does nothing
+    and only the log says so ("Parent device is lost"). Release the children
+    and the queue first; whoever keeps using the device calls DeviceAddRef.
+  * COPYING OUT OF A MAPPED RANGE WITHOUT A NULL CHECK. The range is null when
+    the device was lost, destroyed or released after the map callback
+    reported Success; a native copy from it (FastMemory.Copy) ends the process.
   * A codebrix extra for another backend returns Status.Error - that is the
     documented answer, not a fault. Check CodebrixDeviceGetBackend first.
   * The callbacks must be static [UnmanagedCallersOnly(CallConvs =
@@ -1062,6 +1458,10 @@ QUICK REFERENCE CARD
   Avoid           everything under LIMITS (process-ending calls)
   Constants       Constants.WholeSize, Constants.Strlen, Constants.DepthSliceUndefined
   Free            *Release for handles, *FreeMembers for API-filled structs
+  Release order   children, queue, DEVICE, adapter, instance (listeners: any time)
+                  (the last DeviceRelease destroys the device: DEVICE LIFETIME)
+  Keep a device   WebGpu.DeviceAddRef(device) ... WebGpu.DeviceRelease(device)
+  After a map     range = BufferGetConstMappedRange(...); null = device gone
 
 
 ================================================================================

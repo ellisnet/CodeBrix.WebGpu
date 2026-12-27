@@ -1,0 +1,135 @@
+#version 450 core
+#extension GL_ARB_compute_shader : require
+#extension GL_ARB_shader_storage_buffer_object : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_shuffle_relative : require
+#extension GL_KHR_shader_subgroup_quad : require
+layout(local_size_x = 4, local_size_y = 3, local_size_z = 2) in;
+
+layout(std430) buffer type_1_block_0Compute { uint _group_0_binding_0_cs[]; };
+
+layout(std430) buffer type_3_block_1Compute { int _group_0_binding_1_cs[]; };
+
+layout(std430) buffer type_5_block_2Compute { float _group_0_binding_2_cs[]; };
+
+layout(std140) uniform type_2_block_3Compute { int _group_0_binding_3_cs; };
+
+shared uint shared_total;
+
+
+void main() {
+    if (gl_LocalInvocationID == uvec3(0u)) {
+        shared_total = 0u;
+    }
+    memoryBarrierShared();
+    barrier();
+    uint local_index = gl_LocalInvocationIndex;
+    uint invocation = gl_SubgroupInvocationID;
+    uint size = gl_SubgroupSize;
+    uint id = gl_SubgroupID;
+    uint count = gl_NumSubgroups;
+    uvec4 ru = uvec4(0u);
+    bool local = false;
+    ivec4 ri = ivec4(0);
+    vec4 rf = vec4(0.0);
+    uint u = (local_index + 1u);
+    int i = -(int(local_index));
+    float f = (float(local_index) * 0.5);
+    float h = float(local_index);
+    bool even = ((local_index & 1u) == 0u);
+    ru = uvec4(size, id, count, invocation);
+    uvec4 _e19 = ru;
+    uint _e20 = subgroupAdd(u);
+    uint _e21 = subgroupExclusiveAdd(u);
+    uint _e22 = subgroupInclusiveAdd(u);
+    uint _e23 = subgroupMul(u);
+    ru = (_e19 + uvec4(_e20, _e21, _e22, _e23));
+    uvec4 _e26 = ru;
+    uint _e27 = subgroupExclusiveMul(u);
+    uint _e28 = subgroupInclusiveMul(u);
+    uint _e29 = subgroupMin(u);
+    uint _e30 = subgroupMax(u);
+    ru = (_e26 + uvec4(_e27, _e28, _e29, _e30));
+    uvec4 _e33 = ru;
+    uint _e34 = subgroupAnd(u);
+    uint _e35 = subgroupOr(u);
+    uint _e36 = subgroupXor(u);
+    ru = (_e33 + uvec4(_e34, _e35, _e36, 0u));
+    uvec4 _e40 = ru;
+    uvec4 _e41 = subgroupBallot(even);
+    ru = (_e40 + _e41);
+    bool _e44 = subgroupElect();
+    if (_e44) {
+        uint _e47 = atomicAdd(shared_total, 1u);
+    }
+    bool _e48 = subgroupAll(even);
+    if (!(_e48)) {
+        bool _e52 = subgroupAny(even);
+        local = _e52;
+    } else {
+        local = true;
+    }
+    bool _e54 = local;
+    if (_e54) {
+        uint _e56 = ru.x;
+        ru.x = (_e56 + 1u);
+    }
+    int _e59 = subgroupAdd(i);
+    int _e60 = subgroupAnd(i);
+    int _e61 = subgroupOr(i);
+    int _e62 = subgroupXor(i);
+    ri = ivec4(_e59, _e60, _e61, _e62);
+    ivec4 _e65 = ri;
+    ivec4 _e67 = subgroupAnd(ivec4(i));
+    ri = (_e65 + _e67);
+    int _e70 = ri.x;
+    int _e71 = subgroupMin(i);
+    int _e72 = subgroupMax(i);
+    ri.x = (_e70 + (_e71 + _e72));
+    int _e76 = ri.y;
+    int _e78 = subgroupBroadcast(i, 0u);
+    int _e80 = subgroupBroadcast(i, 0u);
+    int _e83 = subgroupBroadcast(i, 0u);
+    ri.y = (_e76 + ((_e78 + _e80) + _e83));
+    int _e87 = ri.z;
+    int _e88 = subgroupBroadcastFirst(i);
+    ri.z = (_e87 + _e88);
+    int _e91 = _group_0_binding_3_cs;
+    float _e93 = subgroupShuffle(f, uint(_e91));
+    float _e95 = subgroupShuffle(f, 1u);
+    float _e96 = subgroupShuffle(f, u);
+    rf = vec4(_e93, _e95, _e96, 0.0);
+    vec4 _e100 = rf;
+    float _e102 = subgroupShuffleUp(f, 1u);
+    float _e104 = subgroupShuffleDown(f, 1u);
+    float _e106 = subgroupShuffleXor(f, 1u);
+    rf = (_e100 + vec4(_e102, _e104, _e106, 0.0));
+    vec4 _e110 = rf;
+    float _e112 = subgroupQuadBroadcast(f, 3u);
+    float _e113 = subgroupQuadSwapHorizontal(f);
+    float _e114 = subgroupQuadSwapVertical(f);
+    float _e115 = subgroupQuadSwapDiagonal(f);
+    rf = (_e110 + vec4(_e112, _e113, _e114, _e115));
+    vec4 _e118 = rf;
+    float _e119 = subgroupAdd(h);
+    vec2 _e122 = subgroupMax(vec2(h));
+    float _e126 = subgroupAdd(1.5);
+    int _e128 = subgroupAdd(2);
+    rf = (_e118 + vec4(float(_e119), float(_e122.x), _e126, float(_e128)));
+    uint at = (local_index * 4u);
+    uvec4 _e136 = ru;
+    uvec4 _e137 = ru;
+    _group_0_binding_0_cs[at] = ( + _e136.x * _e137.x + _e136.y * _e137.y + _e136.z * _e137.z + _e136.w * _e137.w);
+    ivec4 _e141 = ri;
+    ivec4 _e142 = ri;
+    _group_0_binding_1_cs[at] = ( + _e141.x * _e142.x + _e141.y * _e142.y + _e141.z * _e142.z + _e141.w * _e142.w);
+    vec4 _e146 = rf;
+    vec4 _e147 = rf;
+    _group_0_binding_2_cs[at] = dot(_e146, _e147);
+    return;
+}
+

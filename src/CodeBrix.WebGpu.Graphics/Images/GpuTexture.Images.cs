@@ -127,7 +127,18 @@ public sealed unsafe partial class GpuTexture
     /// <param name="label">A label, or null.</param>
     /// <returns>The view texture (<see cref="IsWrapped" /> is true).</returns>
     /// <exception cref="GraphicsException">WebGPU rejected the view.</exception>
-    internal GpuTexture CreateArrayView(string label = null)
+    internal GpuTexture CreateArrayView(string label = null) => CreateArrayView(0, DepthOrArrayLayers, label);
+
+    /// <summary>
+    /// A 2D-array view of <paramref name="layerCount" /> layers from <paramref name="baseLayer" /> on (one layer as well) as
+    /// its own <see cref="GpuTexture" />. Holds its own reference on the texture.
+    /// </summary>
+    /// <param name="baseLayer">The first layer.</param>
+    /// <param name="layerCount">How many.</param>
+    /// <param name="label">A label, or null.</param>
+    /// <returns>The view texture (<see cref="IsWrapped" /> is true).</returns>
+    /// <exception cref="GraphicsException">WebGPU rejected the view.</exception>
+    internal GpuTexture CreateArrayView(int baseLayer, int layerCount, string label)
     {
         ThrowIfDisposed();
         TextureViewDescriptor descriptor = new TextureViewDescriptor
@@ -136,8 +147,8 @@ public sealed unsafe partial class GpuTexture
             Dimension = TextureViewDimension.Dimension2DArray,
             BaseMipLevel = 0,
             MipLevelCount = (uint)MipLevelCount,
-            BaseArrayLayer = 0,
-            ArrayLayerCount = (uint)DepthOrArrayLayers,
+            BaseArrayLayer = (uint)baseLayer,
+            ArrayLayerCount = (uint)layerCount,
             Aspect = TextureAspect.All,
         };
         Context.BeginGuard();
