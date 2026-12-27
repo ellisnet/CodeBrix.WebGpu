@@ -4,7 +4,7 @@ The WebGpuModelViewer sample on Android phones, tablets and laptops (ARM64 and x
 
 The viewer code (scene, renderer, HUD) is the desktop sample's own source, linked into this project from `../WebGpuModelViewer`; only the hosting is Android-specific:
 
-* `MainActivity.cs` - the activity derives from the Android activity class the CodeBrix.Sdl3 package provides, loads only that package's native library and runs the viewer on the thread the package starts for it.
+* `MainActivity.cs` - the activity derives from the Android activity class the CodeBrix.Sdl3.Android package provides, loads only that package's native library and runs the viewer on the thread the package starts for it.
 * `Hosting/AndroidRunner.cs` - opens a full-screen window, creates the WebGPU surface over its `ANativeWindow` (`NativeWindowSource.FromAndroid`), writes six PNG frames as a check, then renders live. One finger drags to orbit the camera; two fingers pinch to zoom. The Back button quits.
 * `Hosting/AssetInstaller.cs` - the models and textures travel in the APK as assets (the desktop sample's `Assets` folder, linked, not copied) and are copied once to the app's files folder, where the model loader reads them.
 

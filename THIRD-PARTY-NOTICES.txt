@@ -117,7 +117,8 @@ are covered below.
      (which links the desktop sample's sources, models and fonts),
      samples/WebGpuGraphicsDemo and samples/VenusMusicVideo are not part of any
      package. They reference NuGet packages - CodeBrix.Graphics3D.Gltf2.MitLicenseForever,
-     CodeBrix.Sdl3.ZlibLicenseForever, SkiaSharp and SkiaSharp.NativeAssets.*,
+     CodeBrix.Sdl3.ZlibLicenseForever, CodeBrix.Sdl3.Android.ZlibLicenseForever,
+     SkiaSharp and SkiaSharp.NativeAssets.*,
      CodeBrix.Imaging.Drawing.ApacheLicenseForever (or its NoSkia flavour) in
      the graphics demo, CodeBrix.Audio.MitLicenseForever in the Venus sample -
      each under its own licence, reaching the samples through NuGet; they
