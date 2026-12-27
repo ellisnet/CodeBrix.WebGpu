@@ -120,9 +120,9 @@ WHAT BUILDS WHERE
   win-arm64      windows/build-win-arm64.ps1     ARM64 Windows, or x64 cross   cross-built there 2026-12-22 UTC
                                                                                (v4, reproducible)
   osx-arm64      macos/build-osx-arm64.sh        Apple Silicon Mac             built (Jeremy's Apple Silicon Mac,
-                                                                               2026-12-23 UTC, v4, reproducible)
+                                                                               2026-12-27 UTC, v4, reproducible)
   osx-x64        macos/build-osx-x64.sh          Intel Mac, or Apple Silicon   built there (cross, verified
-                                                 + Rosetta 2                   under Rosetta 2; 2026-12-23 UTC,
+                                                 + Rosetta 2                   under Rosetta 2; 2026-12-27 UTC,
                                                                                v4, reproducible)
   (host)         build-host.sh                   this Linux dev box            NOT shipped
 
@@ -186,7 +186,9 @@ round (2026-12-23 UTC, patches 0001-0015, the first there with every crate from
 vendor/) needed no script change either: 0 warnings, byte-identical twice, 88
 smoke-test checks on Metal on both RIDs, adopted. Patches 0016-0026 came on
 2026-12-26, 0027-0031 the night after and 0032-0043 on 2026-12-27, all first in the two
-Android RIDs; an RID has them once its block says so. Each
+Android RIDs; an RID has them once its block says so. The sixth macOS round
+(2026-12-27 UTC, patches 0001-0043) needed no script change: 0 warnings, byte-identical
+twice, 113 smoke-test checks on Metal on both RIDs, adopted. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 
@@ -371,7 +373,7 @@ damaged bytes give an empty cache with fallback and a Validation error without;
 off Vulkan the key query returns Error; no uncaptured device errors; everything
 released and wgpuGenerateReport shows 0 live objects (124 checks on Vulkan,
 measured on Linux x64 on 2026-12-27; 25 of them came with patches/0016 to 0042, so
-Metal's 88 of 2026-10-27 become 113). "SMOKE TEST PASSED", exit 0.
+Metal's 88 of 2026-10-27 became 113, measured on both osx RIDs the same day). "SMOKE TEST PASSED", exit 0.
 
 THE LICENCE FILE (identical on all nine RIDs)
 --------------------------------------------------------------------------------

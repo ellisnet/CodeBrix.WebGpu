@@ -208,7 +208,7 @@ public unsafe class WebGpuFaultListenerTests
 
         ProcessStartInfo start = new ProcessStartInfo(Environment.ProcessPath) { RedirectStandardOutput = true, RedirectStandardError = true };
         string assembly = typeof(WebGpuFaultListenerTests).Assembly.Location;
-        if (!Path.GetFileNameWithoutExtension(start.FileName).Equals(Path.GetFileNameWithoutExtension(assembly), StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(assembly);
+        if (!IsAppHostOf(start.FileName, assembly)) start.ArgumentList.Add(assembly);
         start.ArgumentList.Add("-method");
         start.ArgumentList.Add(typeof(WebGpuFaultListenerTests).FullName + "." + nameof(a_listener_can_be_disposed_after_or_during_the_last_release_of_its_device));
         start.Environment[ChildVariable] = scenario;
@@ -232,6 +232,16 @@ public unsafe class WebGpuFaultListenerTests
         //Assert
         process.ExitCode.Should().Be(0, text);
         text.Should().Contain("Total: 4").And.Contain("Failed: 0");
+    }
+
+    // The tests run in their own program (<assembly>.exe on Windows, <assembly> without an extension elsewhere) or in
+    // "dotnet <assembly>.dll". Only the second is told the assembly. The names are compared whole: without an extension,
+    // Path.GetFileNameWithoutExtension would take ".Tests" for one.
+    private static bool IsAppHostOf(string program, string assembly)
+    {
+        string name = Path.GetFileNameWithoutExtension(assembly);
+        string file = Path.GetFileName(program);
+        return file.Equals(name, StringComparison.OrdinalIgnoreCase) || file.Equals(name + ".exe", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void Run(string scenario)
