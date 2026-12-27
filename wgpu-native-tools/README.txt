@@ -116,8 +116,8 @@ WHAT BUILDS WHERE
   android-arm64  android/build.sh arm64          Linux/macOS + NDK 30          built here
   android-x64    android/build.sh x64            Linux/macOS + NDK 30          built here
   win-x64        windows/build-win-x64.ps1       x64 Windows + VS C++ + Rust   built (Jeremy's x64 box,
-                                                                               2026-12-22 UTC, v4, reproducible)
-  win-arm64      windows/build-win-arm64.ps1     ARM64 Windows, or x64 cross   cross-built there 2026-12-22 UTC
+                                                                               2026-12-27 UTC, v4, reproducible)
+  win-arm64      windows/build-win-arm64.ps1     ARM64 Windows, or x64 cross   cross-built there 2026-12-27 UTC
                                                                                (v4, reproducible)
   osx-arm64      macos/build-osx-arm64.sh        Apple Silicon Mac             built (Jeremy's Apple Silicon Mac,
                                                                                2026-12-23 UTC, v4, reproducible)
@@ -186,7 +186,9 @@ round (2026-12-23 UTC, patches 0001-0015, the first there with every crate from
 vendor/) needed no script change either: 0 warnings, byte-identical twice, 88
 smoke-test checks on Metal on both RIDs, adopted. Patches 0016-0026 came on
 2026-12-26, 0027-0031 the night after and 0032-0043 on 2026-12-27, all first in the two
-Android RIDs; an RID has them once its block says so. Each
+Android RIDs; an RID has them once its block says so. The sixth Windows round
+(2026-12-27 UTC, patches 0001-0043) needed no script change: 0 warnings, byte-identical
+twice, 124 smoke-test checks on Vulkan for win-x64, both RIDs adopted. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 
