@@ -81,6 +81,12 @@ public class GpuQuerySetTests : IClassFixture<FeatureGpuFixture>
 
         //Assert
         queries.Type.Should().Be(QueryType.Timestamp);
+        if (gpu.CanMissTimestamps)
+        {
+            ticks.Where(tick => tick != 0).Should().BeInAscendingOrder();
+            return;
+        }
+
         ticks[0].Should().BeGreaterThan(0UL);
         ticks[1].Should().BeGreaterThanOrEqualTo(ticks[0]);
     }
@@ -124,10 +130,17 @@ public class GpuQuerySetTests : IClassFixture<FeatureGpuFixture>
         ulong[] ticks = results.Read<ulong>();
 
         //Assert
-        ticks.Select(tick => tick != 0).Should().Equal(false, true, true, false, true, false);
         ticks.Should().NotContain(77UL);
-        ticks[2].Should().BeGreaterThanOrEqualTo(ticks[1]);
         context.TakeErrors().Should().BeEmpty();
+        if (gpu.CanMissTimestamps)
+        {
+            new[] { ticks[0], ticks[3], ticks[5] }.Should().OnlyContain(tick => tick == 0UL, "nothing wrote them");
+            new[] { ticks[1], ticks[2] }.Where(tick => tick != 0).Should().BeInAscendingOrder();
+            return;
+        }
+
+        ticks.Select(tick => tick != 0).Should().Equal(false, true, true, false, true, false);
+        ticks[2].Should().BeGreaterThanOrEqualTo(ticks[1]);
     }
 
     [Fact]

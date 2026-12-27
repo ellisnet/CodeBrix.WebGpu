@@ -142,6 +142,9 @@ public unsafe class SubgroupTests : IClassFixture<SubgroupFixture>
                     Bits(all.Sum(v => v * 0.5f)), Bits(PowerOfTwos(all)), Bits(all.Min() * 0.5f), Bits(all.Max() * 0.5f),
                     Bits(before.Sum(v => v * 0.5f)), Bits(with.Sum(v => v * 0.5f)), Bits(PowerOfTwos(before)),
                 };
+
+                // The sum of no numbers is a zero, and Metal's has a minus sign (-0.0 == 0.0).
+                if (OperatingSystem.IsMacOS() && n == 0 && group[n].Results[24] == Bits(-0f)) expected[24] = Bits(-0f);
                 Compare(problems, group[n], expected);
             }
         }

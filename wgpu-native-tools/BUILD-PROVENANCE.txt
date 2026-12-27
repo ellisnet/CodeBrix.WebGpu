@@ -743,8 +743,18 @@ macOS (the two osx-* entries)
                     with a stand-in for sha256sum on PATH: macOS's own /sbin/sha256sum has
                     no --quiet and its usage error reads as "a file differs from its
                     recorded checksum" for every crate. The build does not use it.
+  Sixth run       : 2026-12-27 23:07-23:11 UTC, both RIDs concurrently, REPRODUCIBLE=1,
+                    for patches/0016 to 0043 and the codebrix-wgpu changes that came with
+                    them (the fault hub). The same Mac, now macOS 27.3.1 (26C91); Xcode,
+                    clang, ld, SDK, rustup and rustc / cargo as in the Fifth run. NO script
+                    change: 0 warnings, both twins byte-identical, the smoke test passed on
+                    both (osx-x64 under Rosetta 2) with 113 checks, the count ../README.txt
+                    had worked out for Metal. Built with ADOPT=0, checked, then adopted by
+                    hand with the script's own copies; the smoke test passed again on the
+                    adopted files. The shipped dylibs carry no /tmp, /private/tmp, /Users
+                    or /Volumes string. The licence file did not change.
   Reproducibility : YES, from REPRODUCIBLE=1 on both RIDs (2026-10-17, again 2026-10-27
-                    for contract v4 and for 0012-0013, and 2026-12-23): two builds into
+                    for contract v4 and for 0012-0013, 2026-12-23 and 2026-12-27): two builds into
                     the same paths gave byte-identical unstripped dylibs (same sha256,
                     same LC_UUID). rustc links with the N_OSO stab timestamps ZEROED
                     (nm -ap shows 0 for all 3 OSO entries) and ld's UUID is content-
@@ -757,7 +767,53 @@ macOS (the two osx-* entries)
                     target/... for our cgu.0.rcgu.o, /Users/<name>/.rustup/... for
                     compiler_builtins) - 2-3 strings per RID, debugger material only;
                     the SHIPPED dylibs carry none (strings -a: 0 hits).
-  Managed tests   : 2026-12-23 UTC (Fifth run, patches 0001-0015), Release AND Debug
+  Managed tests   : 2026-12-27 (Sixth run, patches 0001-0043), Release AND Debug with the
+                    same counts, -p:UseLocalNativeProject=true, one `dotnet test --project`
+                    per test project, .NET SDK 11.0.101 (net10.0 test host, arm64), against
+                    the adopted osx-arm64 dylib (sha256 3756435f... in all three GPU test
+                    outputs), after the test fixes below:
+                      BindingGenerator.Tests  98 passed
+                      Native.Tests            341 tests, 280 passed, 0 failed, 61 skipped
+                      Skia.Tests              104 tests,  94 passed, 0 failed, 10 skipped
+                      Graphics.Tests          930 tests, 898 passed, 0 failed, 32 skipped
+                    Every skip is a platform rule, a feature Metal lacks, local mode or an
+                    opt-in test. The first run had 15 failures from three causes, none of
+                    them a fault of this build; the TESTS were fixed the same day at
+                    Jeremy's request, so that Windows and Linux check what they did before:
+                    1. Native, 4: WebGpuFaultListenerTests.a_listener_can_be_disposed_
+                       after_or_during_the_last_release_of_its_device, every scenario. The
+                       test started its child process wrongly: `dotnet test` runs the
+                       apphost, which has no extension on macOS, so GetFileNameWithout-
+                       Extension took ".Tests" off its name, it did not equal the
+                       assembly's, and the child got the .dll's path as an argument
+                       ("unknown option", exit 3). IsAppHostOf compares the whole name;
+                       nothing changes for <assembly>.exe or for dotnet. The scenarios also
+                       pass with MallocScribble=1 MallocPreScribble=1 (macOS's way to
+                       overwrite freed memory).
+                    2. Native, 7: SubgroupTests.reductions_and_scans_match_the_processor,
+                       every shape. The one difference was result 24, subgroupExclusiveAdd
+                       of f32: the first invocation of each subgroup gets -0.0 from Metal
+                       where the test compared the BITS of +0.0 (54 values, all of this
+                       kind). On macOS that one value may now be either zero.
+                    3. Graphics, 4: the known Metal timestamp limit (src/CodeBrix.WebGpu.
+                       Graphics/AGENT-README.txt, GPU timing on Metal), in
+                       Pass_timestamps_resolve_to_increasing_ticks and Timer_slots_between_
+                       commands_... as before and in two tests that are new since the Fifth
+                       run and time empty passes too (Queries_that_nothing_wrote_..., Slots_
+                       that_were_never_written_...(2, 1)); all four fail with the previous
+                       dylib (be1ccbe8...) as well. Measured here: of an empty pass EITHER
+                       timestamp can be missing (the first one in 27 of 40 runs, the second
+                       in the other 13). On a Metal device (FeatureGpuFixture.CanMiss-
+                       Timestamps) a written timestamp may now read 0; order, untouched
+                       queries reading 0 and the absence of errors are still checked, and
+                       Timer_measures_a_render_pass_..., which failed now and then, draws up
+                       to 50 frames until one has a time.
+                    Repeated: the two timestamp classes 60 of 60 runs passed (15 of 15 with
+                    the previous dylib), Native 20 of 20, half as `dotnet <tests>.dll` and
+                    half as the apphost. With the Metal allowances switched off in a scratch
+                    copy, the 11 tests of 2 and 3 fail as before: the strict checks of the
+                    other platforms are in force. NOT yet run on Linux or Windows.
+                    2026-12-23 UTC (Fifth run, patches 0001-0015), Release AND Debug
                     with the same counts, -p:UseLocalNativeProject=true, one `dotnet test
                     --project` per test project, .NET SDK 11.0.101 (net10.0 test host,
                     arm64), against the adopted osx-arm64 dylib (sha256 be1ccbe8... in all
@@ -888,10 +944,10 @@ macOS (the two osx-* entries)
 ================================================================================
 osx-arm64                                                         BUILT + PASSED
 ================================================================================
-Built            : 2026-12-23 00:27:13 UTC (163 s for two builds, REPRODUCIBLE=1)
-Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
+Built            : 2026-12-27 23:07:35 UTC (206 s for two builds, REPRODUCIBLE=1)
+Contract / fixes : API version 4; patches 0001-0043; 257 exports (== specs/expected-exports.txt)
 Built by         : macos/build-osx-arm64.sh (route: native, Apple Silicon)
-Build host       : the Apple Silicon Mac above (macOS 27.3, arm64; Xcode 27.3, Apple
+Build host       : the Apple Silicon Mac above (macOS 27.3.1, arm64; Xcode 27.3, Apple
                    clang 21.0.0 clang-2100.5.3.3, macOS 27.3 SDK)
 Toolchain        : rustc 1.93.1 (01f6ddf75 2026-02-11) / cargo 1.93.1 (083ac5135), target
                    aarch64-apple-darwin; Apple clang as the linker driver (through
@@ -907,13 +963,13 @@ Profile          : release - opt-level 3, lto fat, codegen-units 1, panic abort,
 File             : libcodebrix_wgpu.dylib - Mach-O 64-bit arm64, thin (lipo: non-fat);
                    install name @rpath/libcodebrix_wgpu.dylib; no LC_RPATH
 Minimum macOS    : 11.0 (checked: LC_BUILD_VERSION minos 11.0; 0 weak imports)
-Size (signed)    : 4287360 bytes (strip -x, then codesign --sign -; signature valid)
-SHA256           : be1ccbe8da1e337d00124787aa62fa8f54f2dac1b12acfc5caad20a58007f42f
-LC_UUID          : FC748E25-6A97-36AF-BD9B-8C69AA8B638C (equal in the stripped and the
+Size (signed)    : 4336672 bytes (strip -x, then codesign --sign -; signature valid)
+SHA256           : 3756435f70226db42e109a6c7f0ae607fda9562a11b78a9c879d8011193c2e75
+LC_UUID          : 7AD764E0-1F73-30B0-BB40-EFEDF3A186B3 (equal in the stripped and the
                    unstripped file)
-Unstripped       : 5062792 bytes -> unstripped/osx-arm64/libcodebrix_wgpu.dylib (committed:
+Unstripped       : 5117896 bytes -> unstripped/osx-arm64/libcodebrix_wgpu.dylib (committed:
                    well under the 50 MB rule that kept the Windows PDBs out)
-                   sha256 1f46968c88b8bfc0f4b1ce04010f060df274025d83bc1e560ef78b503972f445
+                   sha256 a37352ff8767d67c45dff15253c278d306fb8ec9b21c6feb7bc2e8ac6b9bc12c
 Exports          : exactly the 257 functions of specs/expected-exports.txt
 Dependencies     : /usr/lib/libSystem.B.dylib, /usr/lib/libobjc.A.dylib,
                    /usr/lib/libiconv.2.dylib, and the frameworks QuartzCore, Metal,
@@ -924,9 +980,9 @@ Embedded paths   : none from this machine (no /tmp, /private/tmp or /Users strin
 Build warnings   : 0 (cargo log, both builds)
 Reproducible     : YES (REPRODUCIBLE=1) - two builds into the same paths gave identical
                    unstripped bytes
-Smoke test       : PASSED on the build host (88 checks, 0 failed, SMOKE TEST PASSED, exit 0;
+Smoke test       : PASSED on the build host (113 checks, 0 failed, SMOKE TEST PASSED, exit 0;
                    Metal backend, Apple M2 Pro): the checks of the v2 round (proc status,
-                   build info - now the 0001-0015 fix set -, struct layouts, compute +
+                   build info - now the 0001-0043 fix set -, struct layouts, compute +
                    render round trips, 0006 map, 0007 poll, capabilities, bounded poll,
                    fault listeners, transitions, wgpu.h Metal getters, Metal texture wrap,
                    AdoptMetalDevice + compute, Vulkan / D3D12 functions -> Error) plus:
@@ -938,26 +994,30 @@ Smoke test       : PASSED on the build host (88 checks, 0 failed, SMOKE TEST PAS
                    unequal to itself (patches/0010), then back to the default;
                    GetProcStatus(QueueGetNativeMetalCommandQueue) == Implemented and the
                    queue non-null, the same on every call, its -device the device's
-                   MTLDevice (patches/0012-0013); 0 live objects
-Managed proof    : 2026-12-23 UTC, Release and Debug, -p:UseLocalNativeProject=true, against
+                   MTLDevice (patches/0012-0013); and the 25 checks of patches/0016 to 0042:
+                   the calls that used to end the process, the device-lost callback once
+                   for a destroyed and once for a released device, pending maps -> Aborted,
+                   the late render bundle and fault listener, WGPUFeatureName_Subgroups
+                   reported and `enable subgroups;` right in an 8 x 8 workgroup (2
+                   subgroups); 0 live objects
+Managed proof    : 2026-12-27, Release and Debug, -p:UseLocalNativeProject=true, against
                    this exact file (each test output's copy has the sha256 above):
-                   BindingGenerator 98 passed; Native 173 tests, 138 passed, 0 failed, 35
-                   skipped (platform rules); Skia 90 tests, 80 passed, 0 failed, 10
-                   skipped; Graphics 908 tests, 875 passed, 2 failed, 31 skipped - the 2
-                   are the known Metal timestamp tests, which fail with the previous dylib
-                   too (see the macOS header, Managed tests).
-Replaces         : the 2026-10-27 02:04 UTC build with patches 0001-0013 (sha256
-                   5aa575ec6da1...748b, LC_UUID 00399081-F326-3C72-AE01-D8BD1BFBDAB5;
-                   same size)
+                   BindingGenerator 98 passed; Native 341 tests, 280 passed, 0 failed, 61
+                   skipped; Skia 104 tests, 94 passed, 0 failed, 10 skipped; Graphics 930
+                   tests, 898 passed, 0 failed, 32 skipped - after fixes to 15 tests (see
+                   the macOS header, Managed tests).
+Replaces         : the 2026-12-23 00:27 UTC build with patches 0001-0015 (sha256
+                   be1ccbe8da1e...f42f, LC_UUID FC748E25-6A97-36AF-BD9B-8C69AA8B638C;
+                   4287360 bytes)
 
 ================================================================================
 osx-x64                                                           BUILT + PASSED
 ================================================================================
-Built            : 2026-12-23 00:27:13 UTC (164 s for two builds, REPRODUCIBLE=1)
-Contract / fixes : API version 4; patches 0001-0015; 257 exports (== specs/expected-exports.txt)
+Built            : 2026-12-27 23:07:35 UTC (207 s for two builds, REPRODUCIBLE=1)
+Contract / fixes : API version 4; patches 0001-0043; 257 exports (== specs/expected-exports.txt)
 Built by         : macos/build-osx-x64.sh (route: cross-compiled on arm64 via --target
                    x86_64-apple-darwin, verified under Rosetta 2)
-Build host       : the Apple Silicon Mac above (macOS 27.3, arm64; Xcode 27.3, Apple
+Build host       : the Apple Silicon Mac above (macOS 27.3.1, arm64; Xcode 27.3, Apple
                    clang 21.0.0 clang-2100.5.3.3, macOS 27.3 SDK)
 Toolchain        : rustc 1.93.1 (01f6ddf75 2026-02-11) / cargo 1.93.1 (083ac5135), target
                    x86_64-apple-darwin; Apple clang as the linker driver (through
@@ -973,12 +1033,12 @@ Profile          : release - opt-level 3, lto fat, codegen-units 1, panic abort,
 File             : libcodebrix_wgpu.dylib - Mach-O 64-bit x86_64, thin (lipo: non-fat);
                    install name @rpath/libcodebrix_wgpu.dylib; no LC_RPATH
 Minimum macOS    : 11.0 (checked: LC_BUILD_VERSION minos 11.0; 0 weak imports)
-Size (signed)    : 4892544 bytes (strip -x, then codesign --sign -; signature valid)
-SHA256           : 356e384faec33a5f5b1395bc21d26ba93187392901b031a51db030c4ea024f52
-LC_UUID          : E4627347-9AC4-38F5-BFCD-67FC4BBEA87F (equal in the stripped and the
+Size (signed)    : 4954544 bytes (strip -x, then codesign --sign -; signature valid)
+SHA256           : 3601839788a2f97ddf5f0fb51028407afa6ba4408d9aa022b93d058c66aaa6bc
+LC_UUID          : 0198A5D5-982A-3CAD-B896-F29BFE29D194 (equal in the stripped and the
                    unstripped file)
-Unstripped       : 5654984 bytes -> unstripped/osx-x64/libcodebrix_wgpu.dylib (committed)
-                   sha256 3d3090433773a4f3e0b78e775b931677b39e0882ff36f86f7e38073362834a30
+Unstripped       : 5722032 bytes -> unstripped/osx-x64/libcodebrix_wgpu.dylib (committed)
+                   sha256 5e378751c47f8047570e8ef1f25deceaa489829aaabb1582504cc498f00221a2
 Exports          : exactly the 257 functions of specs/expected-exports.txt
 Dependencies     : as osx-arm64 (libSystem, libobjc, libiconv, QuartzCore, Metal,
                    Foundation, CoreFoundation)
@@ -986,11 +1046,11 @@ Embedded paths   : none from this machine (as osx-arm64)
 Build warnings   : 0 (cargo log, both builds)
 Reproducible     : YES (REPRODUCIBLE=1) - two builds into the same paths gave identical
                    unstripped bytes
-Smoke test       : PASSED on the build host under Rosetta 2 (88 checks, 0 failed, SMOKE TEST
+Smoke test       : PASSED on the build host under Rosetta 2 (113 checks, 0 failed, SMOKE TEST
                    PASSED, exit 0): the x86_64 program and dylib ran translated and drove
                    the host's Metal device (Apple M2 Pro) through the same checks as
                    osx-arm64, including the 0010 precise-math NaN pass and the 0012-0013 Metal
-                   command-queue checks
-Replaces         : the 2026-10-27 02:04 UTC build with patches 0001-0013 (sha256
-                   840a106d54fe...bb82, LC_UUID E2342A1C-F9CA-3582-BF21-B304130B64EC;
-                   same size)
+                   command-queue checks and those of patches/0016 to 0042
+Replaces         : the 2026-12-23 00:27 UTC build with patches 0001-0015 (sha256
+                   356e384faec3...4f52, LC_UUID E4627347-9AC4-38F5-BFCD-67FC4BBEA87F;
+                   4892544 bytes)

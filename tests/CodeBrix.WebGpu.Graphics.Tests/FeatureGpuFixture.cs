@@ -26,6 +26,12 @@ public sealed class FeatureGpuFixture : IDisposable
     /// <summary>Why there is no context, or null.</summary>
     public string Reason { get; }
 
+    /// <summary>
+    /// Whether the GPU can leave out a timestamp it was told to write, which then reads 0. Metal does (AGENT-README,
+    /// LIMITS, "GPU timing on Metal"): either one of a pass without draws, now and then one of a pass that draws.
+    /// </summary>
+    public bool CanMissTimestamps => Context.Backend == BackendType.Metal;
+
     /// <summary>Skips the test when there is no device.</summary>
     public void RequireDevice() => Assert.SkipWhen(Context == null, "No WebGPU device: " + Reason);
 

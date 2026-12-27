@@ -27,27 +27,33 @@ public class GpuTimerTests : IClassFixture<FeatureGpuFixture>
         using GpuShader shader = context.CreateShader(TestShaders.FullScreenRed);
         using GpuRenderPipeline pipeline = context.CreateRenderPipeline(shader).WithColorTarget(TextureFormat.RGBA8Unorm).Build();
 
-        //Act
-        using (GraphicsFrame frame = context.BeginFrame())
-        {
-            RenderPassOptions render = new RenderPassOptions { Timestamps = timer.Pass(0) };
-            using (RenderPass pass = frame.BeginRenderPass(target.View, Color4.Black, null, in render))
-            {
-                pass.SetPipeline(pipeline);
-                pass.Draw(3);
-            }
-
-            ComputePassOptions compute = new ComputePassOptions { Timestamps = timer.Pass(1), Label = "empty compute" };
-            using (frame.BeginComputePass(in compute))
-            {
-            }
-
-            timer.Resolve(frame);
-            frame.Submit();
-        }
-
+        //Act - one frame; more only where a timestamp can be missing, until the draw has a time.
         Span<double> milliseconds = stackalloc double[4];
-        bool read = timer.TryReadMilliseconds(milliseconds);
+        bool read;
+        int frames = gpu.CanMissTimestamps ? 50 : 1;
+        do
+        {
+            using (GraphicsFrame frame = context.BeginFrame())
+            {
+                RenderPassOptions render = new RenderPassOptions { Timestamps = timer.Pass(0) };
+                using (RenderPass pass = frame.BeginRenderPass(target.View, Color4.Black, null, in render))
+                {
+                    pass.SetPipeline(pipeline);
+                    pass.Draw(3);
+                }
+
+                ComputePassOptions compute = new ComputePassOptions { Timestamps = timer.Pass(1), Label = "empty compute" };
+                using (frame.BeginComputePass(in compute))
+                {
+                }
+
+                timer.Resolve(frame);
+                frame.Submit();
+            }
+
+            read = timer.TryReadMilliseconds(milliseconds);
+        }
+        while (--frames > 0 && read && milliseconds[0] == 0.0);
 
         //Assert
         read.Should().BeTrue();
@@ -85,7 +91,8 @@ public class GpuTimerTests : IClassFixture<FeatureGpuFixture>
 
         //Assert
         milliseconds.Length.Should().Be(1);
-        milliseconds[0].Should().BeGreaterThan(0.0);
+        if (gpu.CanMissTimestamps) milliseconds[0].Should().BeGreaterThanOrEqualTo(0.0);
+        else milliseconds[0].Should().BeGreaterThan(0.0);
     }
 
     [Fact]
@@ -148,7 +155,12 @@ public class GpuTimerTests : IClassFixture<FeatureGpuFixture>
         clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
         for (int slot = written; slot < capacity; slot++) first[slot].Should().Be(0.0);
         ulong[] ticks = timer.GetLastTicks();
-        for (int query = 0; query < ticks.Length; query++) (ticks[query] != 0).Should().Be(query < written * 2, "query " + query);
+        for (int query = 0; query < ticks.Length; query++)
+        {
+            bool wasWritten = query < written * 2;
+            if (!wasWritten || !gpu.CanMissTimestamps) (ticks[query] != 0).Should().Be(wasWritten, "query " + query);
+        }
+
         second.Should().OnlyContain(milliseconds => milliseconds == 0.0, "no slot was written in the second frame");
         context.TakeErrors().Should().BeEmpty();
     }
