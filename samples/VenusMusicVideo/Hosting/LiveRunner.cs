@@ -170,6 +170,7 @@ internal static unsafe class LiveRunner
         private FlightScript script;
         private double videoTime;
         private bool playing;
+        private bool screenKeptOn;
         private bool started;
         private readonly double startTime;
         private bool showHelp = true;
@@ -241,6 +242,14 @@ internal static unsafe class LiveRunner
                     {
                         videoTime = script.VideoSeconds;
                         playing = false;
+                    }
+
+                    // Nobody touches the keyboard while the video plays: keep the screen on for it, and only for it.
+                    if (playing != screenKeptOn)
+                    {
+                        screenKeptOn = playing;
+                        if (playing) SDL_DisableScreenSaver("Playing a music video");
+                        else SDL_EnableScreenSaver();
                     }
 
                     song.Follow(videoTime - script.LeadInSeconds, playing);
