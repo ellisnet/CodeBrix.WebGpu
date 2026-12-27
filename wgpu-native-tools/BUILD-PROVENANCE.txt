@@ -812,7 +812,7 @@ macOS (the two osx-* entries)
                     the previous dylib), Native 20 of 20, half as `dotnet <tests>.dll` and
                     half as the apphost. With the Metal allowances switched off in a scratch
                     copy, the 11 tests of 2 and 3 fail as before: the strict checks of the
-                    other platforms are in force. NOT yet run on Linux or Windows.
+                    other platforms are in force.
                     2026-12-23 UTC (Fifth run, patches 0001-0015), Release AND Debug
                     with the same counts, -p:UseLocalNativeProject=true, one `dotnet test
                     --project` per test project, .NET SDK 11.0.101 (net10.0 test host,
