@@ -192,7 +192,7 @@ applied to a scratch copy by every script (see patches/README.txt):
   0037 bitwise subgroup operations on i32 in HLSL, 64-invocation ballots in MSL
   0038 subgroup operations on f16 and 64-bit integers in Vulkan - wgpu-hal/
   0039 WebGPU's standard feature `subgroups`
-  0040 WGPUDx12Compiler_Dxc without a path
+  0040 WGPUDx12Compiler_Dxc with an undefined or empty path
   0041 a map pending when its device is destroyed or lost is aborted
   0042 a render bundle finished after the last release of its device
   0043 a VkImage an application was given survives the loss of the device - wgpu-hal/ (and

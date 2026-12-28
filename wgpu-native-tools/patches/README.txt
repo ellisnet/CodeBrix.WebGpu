@@ -332,7 +332,8 @@ errors) and two checks of the smoke test.
 
 0040-wgpu-native-dynamic-dxc.patch
     wgpu-native/src/conv.rs: WGPUDx12Compiler_Dxc without a path looks for dxcompiler.dll, as
-    wgpu.h says; it ended the process. Direct3D 12 only; not fenced by a test.
+    wgpu.h says. An undefined path ended the process; an empty one was taken for a file name, so
+    there was no Direct3D 12 adapter. Direct3D 12 only. Fenced by ShaderCompilerPathTests.
 
 0041-wgpu-native-abort-pending-maps.patch
     wgpu-native/src/lib.rs: a map still pending when its device is destroyed, released for

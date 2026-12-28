@@ -90,6 +90,92 @@ loader + driver on Linux/Android/Windows-Vulkan, the system's Direct3D 12 or
 Metal); without one, adapter requests simply find nothing.
 
 
+WINDOWS: THE DIRECT3D 12 SHADER COMPILER (dxcompiler.dll)
+=========================================================
+
+An application needs NOTHING extra for Direct3D 12 on Windows: rendering and
+compute work with what Windows has. A few optional shader features need one
+more DLL, dxcompiler.dll, which is neither part of Windows nor in this
+package. Vulkan never uses it, and other systems do not have this question.
+
+On Direct3D 12 the engine turns every shader into HLSL and has one of
+Microsoft's two compilers compile it:
+
+    FXC   d3dcompiler_47.dll   part of Windows      shader model 5.1
+    DXC   dxcompiler.dll       NOT part of Windows  shader model 6.0 and later
+
+By default (InstanceExtras.Dx12ShaderCompiler left at Undefined) the engine
+uses dxcompiler.dll if Windows can find it and FXC if not. Nothing fails; the
+adapter only offers fewer features.
+
+What a Direct3D 12 adapter offers only with dxcompiler.dll (and a GPU and
+driver that have it):
+
+    FeatureName     Subgroups, ShaderF16 (16-bit floats)
+    NativeFeature   Subgroup, ShaderInt64 and the 64-bit atomics, Multiview,
+                    SelectiveMultiview, ShaderBarycentrics
+
+Always ask the adapter (AdapterHasFeature) before requiring one of them: a
+device request with a feature the adapter lacks fails. A developer's PC can
+differ from a user's here, because developer tools may put a dxcompiler.dll on
+the PATH.
+
+WHERE THE ENGINE LOOKS. It asks Windows for "dxcompiler.dll" by name, so
+Windows' own search decides: a copy the process has already loaded, the folder
+of the running .exe, the system folders, the current folder, the PATH.
+
+  * "The folder of the running .exe" is the application's folder when its own
+    .exe runs. With `dotnet app.dll` the running program is dotnet.exe, and a
+    DLL beside app.dll is NOT found.
+  * runtimes/win-x64/native/ is NOT searched: .NET looks there for its own
+    imports, the engine does not.
+  * The Windows SDK's folders are not searched either.
+  * A DLL of the wrong architecture counts as not found.
+
+TO USE THOSE FEATURES ON DIRECT3D 12, ship the DLL with the application:
+
+ 1. Take dxcompiler.dll, version 1.8.2502 or later, from Microsoft's releases
+    (https://github.com/microsoft/DirectXShaderCompiler/releases) or from the
+    Windows SDK (Redist\D3D\x64 and Redist\D3D\arm64), one for each
+    architecture the application ships. Its licence comes with it. dxil.dll,
+    which lies beside it, is not needed.
+
+ 2. Copy it to the output folder, from the application's project file:
+
+        <None Include="native\x64\dxcompiler.dll" Link="dxcompiler.dll"
+              CopyToOutputDirectory="PreserveNewest" />
+
+ 3. Load it before the first WebGPU instance is created:
+
+        string dxc = Path.Combine(AppContext.BaseDirectory, "dxcompiler.dll");
+        if (OperatingSystem.IsWindows() && File.Exists(dxc))
+            NativeLibrary.Load(dxc);
+
+    The engine then finds the loaded copy however the application was started.
+    This is also the way for CodeBrix.WebGpu.Graphics and CodeBrix.WebGpu.Skia,
+    which create the instance themselves and have no setting for it: do it
+    before the first GraphicsContext or WebGpuSkiaDevice.
+
+An application that creates the instance itself can name the file instead of
+step 3:
+
+        using WgpuUtf8String path = new WgpuUtf8String(dxc);
+        InstanceExtras extras = new InstanceExtras
+        {
+            Dx12ShaderCompiler = Dx12Compiler.Dxc,
+            DxcPath = path.View,
+        };
+        extras.Chain.SType = InstanceExtras.StructType;
+
+Dx12Compiler.Dxc means "this compiler or none": if the DLL cannot be loaded the
+instance has NO Direct3D 12 adapter at all, so check that the file exists
+first. With DxcPath left empty, Windows searches for the DLL as described
+above. Dx12Compiler.Fxc always uses the compiler in Windows.
+
+With dxcompiler.dll in use, a GPU whose driver stops at shader model 5.1 is not
+offered as a Direct3D 12 adapter any more. With FXC it is.
+
+
 KEY NAMESPACES / USINGS
 =======================
 
@@ -1280,10 +1366,8 @@ an error scope can catch.
     one has both. (Only a Vulkan driver with 16-bit floats but no subgroup
     operations on them offers NativeFeature.Subgroup alone.)
       - Offered on Vulkan and Metal where the driver has the operations, never
-        on GL. On Direct3D 12 only with the DirectX shader compiler: by itself
-        the engine looks for dxcompiler.dll where Windows looks for DLLs;
-        InstanceExtras.Dx12ShaderCompiler = Dx12Compiler.Dxc with DxcPath
-        names it.
+        on GL. On Direct3D 12 only with dxcompiler.dll, which Windows does not
+        have: see WINDOWS: THE DIRECT3D 12 SHADER COMPILER.
       - Accepted beyond the standard: the operations without the directive, in
         non-uniform control flow (the uniformity rules are not checked, so
         the diagnostic subgroup_uniformity never triggers), subgroupBarrier
@@ -1375,6 +1459,9 @@ COMMON PITFALLS TO AVOID
   * StringView length is in BYTES, not chars. Use FromPinned with the UTF-8
     byte count, or WgpuUtf8String.
   * WGPUBool is `uint`: pass 1/0, compare with 1/0.
+  * EXPECTING Subgroups OR ShaderF16 ON EVERY WINDOWS PC. On Direct3D 12 they
+    need dxcompiler.dll, which is neither in Windows nor in this package: see
+    WINDOWS: THE DIRECT3D 12 SHADER COMPILER.
   * Every Create* / Get* that returns an object handle gives you a reference;
     release it with the matching *Release. Struct results with API-allocated
     members (AdapterInfo, SupportedFeatures, ...) need their *FreeMembers.

@@ -62,8 +62,9 @@ public sealed class SubgroupFixture : IDisposable
         return GpuSession.CreateForDirect3D12(dxc, features);
     }
 
-    // CODEBRIX_DXC_PATH, or the compiler of the newest Windows SDK.
-    private static string FindShaderCompiler()
+    /// <summary>Finds a <c>dxcompiler.dll</c>: CODEBRIX_DXC_PATH, or the one of the newest Windows SDK.</summary>
+    /// <returns>Its path, or null.</returns>
+    internal static string FindShaderCompiler()
     {
         string named = Environment.GetEnvironmentVariable("CODEBRIX_DXC_PATH");
         if (!string.IsNullOrEmpty(named)) return named;

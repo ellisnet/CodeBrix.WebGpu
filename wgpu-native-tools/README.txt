@@ -190,7 +190,9 @@ Android RIDs; an RID has them once its block says so. The sixth macOS round
 (2026-12-27 UTC, patches 0001-0043) needed no script change: 0 warnings, byte-identical
 twice, 113 smoke-test checks on Metal on both RIDs, adopted. The sixth Windows round
 (2026-12-27 UTC, patches 0001-0043) needed no script change: 0 warnings, byte-identical
-twice, 124 smoke-test checks on Vulkan for win-x64, both RIDs adopted. Each
+twice, 124 smoke-test checks on Vulkan for win-x64, both RIDs adopted. The seventh, an
+hour later, was for a correction of 0040 (an empty DxcPath), which matters on Windows only:
+the same results, both RIDs adopted. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 

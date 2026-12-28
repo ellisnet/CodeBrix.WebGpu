@@ -18,7 +18,7 @@ public sealed unsafe class GpuSession : IDisposable
     private readonly CallbackState* state;
     private GCHandle self;
 
-    private GpuSession(InstanceBackend backends, FeatureName[] requiredFeatures = null, string dxcPath = null)
+    private GpuSession(InstanceBackend backends, FeatureName[] requiredFeatures = null, StringView? dxcPath = null)
     {
         CodeBrixWebGpuNative.EnsureLoaded();
         state = (CallbackState*)NativeMemory.AllocZeroed((nuint)sizeof(CallbackState));
@@ -26,11 +26,10 @@ public sealed unsafe class GpuSession : IDisposable
 
         InstanceExtras extras = new InstanceExtras { Backends = backends };
         extras.Chain.SType = InstanceExtras.StructType;
-        using WgpuUtf8String dxc = new WgpuUtf8String(dxcPath ?? string.Empty);
         if (dxcPath != null)
         {
             extras.Dx12ShaderCompiler = Dx12Compiler.Dxc;
-            extras.DxcPath = dxc.View;
+            extras.DxcPath = dxcPath.Value;
         }
 
         InstanceDescriptor descriptor = new InstanceDescriptor { NextInChain = &extras.Chain };
@@ -142,6 +141,19 @@ public sealed unsafe class GpuSession : IDisposable
     /// <param name="requiredFeatures">The features the device must enable.</param>
     /// <returns>The session (check <see cref="SkipReason" />).</returns>
     public static GpuSession CreateForDirect3D12(string dxcPath, params FeatureName[] requiredFeatures)
+    {
+        using WgpuUtf8String path = new WgpuUtf8String(dxcPath);
+        return CreateForDirect3D12(path.View, requiredFeatures);
+    }
+
+    /// <summary>
+    /// Creates a Direct3D 12 session with <see cref="Dx12Compiler.Dxc" /> and exactly the given
+    /// <see cref="InstanceExtras.DxcPath" />, which may be empty or <see cref="WgpuString.Null" />.
+    /// </summary>
+    /// <param name="dxcPath">The path of <c>dxcompiler.dll</c>.</param>
+    /// <param name="requiredFeatures">The features the device must enable.</param>
+    /// <returns>The session (check <see cref="SkipReason" />).</returns>
+    public static GpuSession CreateForDirect3D12(StringView dxcPath, params FeatureName[] requiredFeatures)
         => new GpuSession(InstanceBackend.DX12, requiredFeatures, dxcPath);
 
     /// <summary>Empties <see cref="UncapturedErrors" />.</summary>
