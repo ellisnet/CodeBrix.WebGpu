@@ -106,7 +106,7 @@ public sealed unsafe partial class GraphicsContext
     /// <summary>
     /// Wraps a VkImage the application owns as a texture of this context (Vulkan backend). The image must have been
     /// created on this context's VkDevice with the usages <paramref name="usage" /> implies; releasing the texture never
-    /// frees the image. Its contents are treated as undefined at first use on this engine.
+    /// frees the image.
     /// </summary>
     /// <param name="image">The VkImage handle.</param>
     /// <param name="width">The width in texels.</param>
@@ -115,7 +115,7 @@ public sealed unsafe partial class GraphicsContext
     /// <param name="usage">The WebGPU usages the image supports.</param>
     /// <param name="mipLevelCount">The mip levels.</param>
     /// <param name="sampleCount">The sample count.</param>
-    /// <param name="initialState">The image's current state (only <see cref="CodebrixTextureState.Undefined" /> is exact on this engine).</param>
+    /// <param name="initialState">The state the image is in now. Its contents are kept, except with <see cref="CodebrixTextureState.Undefined" />, which allows the driver to drop them.</param>
     /// <param name="label">A label, or null.</param>
     /// <returns>The texture (<see cref="GpuTexture.IsExternal" /> is true).</returns>
     /// <exception cref="GraphicsException">The context is not on Vulkan, or the engine rejected the image.</exception>

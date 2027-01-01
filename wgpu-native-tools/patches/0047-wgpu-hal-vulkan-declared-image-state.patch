@@ -1,0 +1,78 @@
+CodeBrix patch 0047 - a wrapped image keeps its contents (wgpu-hal/src/vulkan/)
+
+WHAT: the state given to wgpuCodebrixDeviceCreateTextureFromVulkanImage is the one the first barrier starts from.
+WHY: wgpu-core tracks every wrapped texture as uninitialised, so that barrier said VK_IMAGE_LAYOUT_UNDEFINED, which
+allows the driver to drop what the application's image holds. Frames of another renderer were lost by permission.
+Why not in wgpu-core, where the tracker is: every state there would have to be passed through it; only the Vulkan
+barrier loses contents.
+UPSTREAM: newer wgpu versions give create_texture_from_hal an initial_state. Drop this patch when updating to one.
+
+--- a/wgpu-hal/src/vulkan/command.rs
++++ b/wgpu-hal/src/vulkan/command.rs
+@@ -246,8 +246,19 @@
+                 bar.texture.format,
+                 &self.device.private_caps,
+             );
+-            let (src_stage, src_access) = conv::map_texture_usage_to_barrier(bar.usage.from);
+-            let src_layout = conv::derive_image_layout(bar.usage.from, bar.texture.format);
++            let (mut src_stage, mut src_access) =
++                conv::map_texture_usage_to_barrier(bar.usage.from);
++            let mut src_layout = conv::derive_image_layout(bar.usage.from, bar.texture.format);
++            // CodeBrix (patches/0047): UNDEFINED would allow the driver to drop what the application's image
++            // holds, and nothing is known of the work that wrote it.
++            if bar.usage.from == wgt::TextureUses::UNINITIALIZED
++                && bar.texture.declared_state != wgt::TextureUses::UNINITIALIZED
++            {
++                src_layout =
++                    conv::derive_image_layout(bar.texture.declared_state, bar.texture.format);
++                src_stage = vk::PipelineStageFlags::ALL_COMMANDS;
++                src_access = vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE;
++            }
+             src_stages |= src_stage;
+             let (dst_stage, dst_access) = conv::map_texture_usage_to_barrier(bar.usage.to);
+             let dst_layout = conv::derive_image_layout(bar.usage.to, bar.texture.format);
+--- a/wgpu-hal/src/vulkan/device.rs
++++ b/wgpu-hal/src/vulkan/device.rs
+@@ -454,6 +454,7 @@
+             format: desc.format,
+             copy_size: desc.copy_extent(),
+             identity,
++            declared_state: wgt::TextureUses::UNINITIALIZED,
+             kept: Default::default(),
+         }
+     }
+--- a/wgpu-hal/src/vulkan/mod.rs
++++ b/wgpu-hal/src/vulkan/mod.rs
+@@ -732,6 +732,10 @@
+     // CodeBrix (patches/0043): set once an application has the image; see `KeptImage`.
+     kept: Mutex<Option<Arc<KeptImage>>>,
+ 
++    /// CodeBrix (patches/0047): the state an application's own image is in when it is wrapped. `UNINITIALIZED`:
++    /// its contents may be lost at the first use.
++    declared_state: wgt::TextureUses,
++
+     // The `drop_guard` field must be the last field of this struct so it is dropped last.
+     // Do not add new fields after it.
+     drop_guard: Option<crate::DropGuard>,
+@@ -776,6 +780,11 @@
+ }
+ 
+ impl Texture {
++    /// CodeBrix (patches/0047). Before the texture's first use.
++    pub fn declare_state(&mut self, state: wgt::TextureUses) {
++        self.declared_state = state;
++    }
++
+     /// # Safety
+     ///
+     /// - The image handle must not be manually destroyed
+--- a/wgpu-hal/src/vulkan/swapchain/native.rs
++++ b/wgpu-hal/src/vulkan/swapchain/native.rs
+@@ -521,6 +521,7 @@
+                     depth: 1,
+                 },
+                 identity,
++                declared_state: wgt::TextureUses::UNINITIALIZED,
+                 kept: Default::default(),
+             },
+             metadata: Box::new(NativeSurfaceTextureMetadata {

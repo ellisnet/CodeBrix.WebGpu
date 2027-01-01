@@ -45,10 +45,10 @@ KNOWN LIMITS OF wgpu 29.0.3 (documented in codebrix.rs; FIXLIST 2026-10-11)
     wgpu-hal's dx12 backend has no public way to wrap an EXISTING ID3D12Device
     (Adapter::expose is pub(super), no device_from_raw). Use a wgpu-created
     device + wgpuCodebrixDeviceGetD3d12Info instead.
-  * `initialState` of the CreateTextureFrom* functions: wgpu-core registers
+  * `initialState` of CreateTextureFromD3d12Resource: wgpu-core registers
     every texture created from hal as UNINITIALIZED and offers no way to declare
     another state; Undefined is exact, anything else is logged and treated as
-    Undefined (wgpu's first use transitions from UNDEFINED).
+    Undefined. On Vulkan the declared state counts (patches/0047).
   * wgpuCodebrixCommandEncoderTransitionTexture validates the texture's usage
     against the target state itself; wgpu-core checks the rest at Finish.
   * The Metal and D3D12 paths compile only on their own platforms, against
@@ -192,8 +192,8 @@ twice, 113 smoke-test checks on Metal on both RIDs, adopted. The sixth Windows r
 (2026-12-27 UTC, patches 0001-0043) needed no script change: 0 warnings, byte-identical
 twice, 124 smoke-test checks on Vulkan for win-x64, both RIDs adopted. The seventh, an
 hour later, was for a correction of 0040 (an empty DxcPath), which matters on Windows only:
-the same results, both RIDs adopted. Patches 0044-0046 came after those rounds: the five
-Linux / Android RIDs were rebuilt with 0001-0046 on 2027-01-01 (no script change, 0
+the same results, both RIDs adopted. Patches 0044-0047 came after those rounds: the five
+Linux / Android RIDs were rebuilt with 0001-0047 on 2027-01-01 (no script change, 0
 warnings, byte-identical twice, adopted); the Windows and macOS RIDs wait for theirs. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.

@@ -4,7 +4,7 @@
 //   d6079ccf2131cbc608f1d43cb41ee935b4b799b85dc3498f4f5b1a3ecae9e6a7  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/schema.json
 //   f9e2ef6f1b5f91ad1c077c15c6fba5f55e6f52935af2adef40bc5597b06bb5ca  wgpu-native-tools/wgpu-native/ffi/webgpu-headers/webgpu.yml
 //   183a0ac74481dcfee98821d890058dec9e6ff167d95475e524ae2b6de674af51  wgpu-native-tools/specs/wgpu.yml
-//   068de7b809d31b26a09aaece6114cb3383368d884a64583ea519bd834edf1794  wgpu-native-tools/specs/codebrix.yml
+//   4ac570ea8605c9f0d30e7be96f78cd827a2dd60707b867139af4466e7337ef99  wgpu-native-tools/specs/codebrix.yml
 //   e99d8f02a2b31ad4aa6e06dfa0d2ae50285de9349fb36c676e01aae19efa3d22  wgpu-native-tools/specs/proc-table-notes.txt
 
 using System.Runtime.InteropServices;

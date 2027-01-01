@@ -403,6 +403,8 @@ Vulkan (Linux, Android, Windows-on-Vulkan):
         // that need it to draw into them (Skia's Graphite)
     Texture CodebrixDeviceCreateTextureFromVulkanImage(Device, void* vkImage,
         TextureDescriptor*, CodebrixTextureState initialState);
+        // initialState: the layout the image is in now. Its contents are kept,
+        // except with Undefined, which allows the driver to drop them
     Status CodebrixInstanceAdoptVulkanDevice(Instance, CodebrixVulkanAdoptDescriptor*,
         Adapter* adapter, Device* device);
         // wraps an application-owned VkDevice as a wgpu adapter + device

@@ -374,4 +374,11 @@ errors) and two checks of the smoke test.
     Fenced by FrameSharingExtensionTests; hardware buffers by android/frame-sharing-check.c,
     which is run by hand on a device (its header says how).
 
+0047-wgpu-hal-vulkan-declared-image-state.patch
+    wgpu-hal/src/vulkan/: the first barrier of a texture made with
+    wgpuCodebrixDeviceCreateTextureFromVulkanImage starts from the state the application
+    declared. It started from VK_IMAGE_LAYOUT_UNDEFINED, which allows the driver to drop what the
+    image holds. codebrix-wgpu/src/codebrix.rs passes the state on. Fenced by
+    WrappedImageStateTests, which looks at the barrier: most drivers keep the contents anyway.
+
 Record a new patch in UPSTREAM.txt and BUILD-PROVENANCE.txt.

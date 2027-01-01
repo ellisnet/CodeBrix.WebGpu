@@ -73,17 +73,19 @@ Common to every entry below
                     0043-wgpu-hal-vulkan-handed-out-images (wgpu-hal + wgpu-native),
                     0044-wgpu-hal-vulkan-wait-for-acquired-image (wgpu-hal),
                     0045-wgpu-native-android-memory-hint,
-                    0046-wgpu-hal-vulkan-frame-sharing-extensions (wgpu-hal) - to a
+                    0046-wgpu-hal-vulkan-frame-sharing-extensions (wgpu-hal),
+                    0047-wgpu-hal-vulkan-declared-image-state (wgpu-hal) - to a
                     SCRATCH copy only; see patches/README.txt. Every built library reports the
                     list in wgpuCodebrixGetBuildInfo's `patches`.
   CURRENCY         : the contract is API version 4 since 2026-10-26, and the fix set
-                    is patches 0001-0046 since 2027-01-01. The five Linux and Android
+                    is patches 0001-0047 since 2027-01-01. The five Linux and Android
                     libraries have them all. THE TWO WINDOWS AND TWO MACOS LIBRARIES END AT
                     0043 and wait for their rebuild (0044: a slow surface image does not lose
                     the device; 0045: small memory blocks on Android; 0046: Vulkan extensions
-                    for sharing frames, Linux and Android). Until then Native tests fail there
-                    on purpose: BuildInfo_patches_are_the_patches_folder_in_apply_order and,
-                    where it runs, SlowSurfaceImageTests.
+                    for sharing frames, Linux and Android; 0047: a wrapped VkImage keeps its
+                    contents). Until then Native tests fail there on purpose:
+                    BuildInfo_patches_are_the_patches_folder_in_apply_order and, where it runs,
+                    SlowSurfaceImageTests. (For some hours of 2027-01-01 the five ended at 0046.)
                     The set before was 0001-0043, since 2026-12-27 (0016 to 0031: failures are
                     reported instead of ending the process, functions upstream left
                     unimplemented, and the device-lost callback; 0032: colour targets as
@@ -99,7 +101,7 @@ Common to every entry below
                     what the engine does on Windows only (Direct3D 12); the win-*
                     entries have it since their seventh run. An
                     entry whose "Contract / fixes" line ends before
-                    0046 is older and waits for its rebuild: with such a library the
+                    0047 is older and waits for its rebuild: with such a library the
                     Native test BuildInfo_patches_are_the_patches_folder_in_apply_order
                     and every test of a newer patch fail (EngineProbe.RequirePatch).
                     The five Linux / Android entries carried 0001-0026 for a few hours and
@@ -230,14 +232,14 @@ Linux (the three linux-* entries)
 ================================================================================
 linux-x64                                                         BUILT + PASSED
 ================================================================================
-Compiled         : 2027-01-01 19:57:14 UTC (75 s, --network none, native x86_64)
-Contract / fixes : API version 4; patches 0001-0046; 257 exports (== specs/expected-exports.txt)
+Compiled         : 2027-01-01 23:23:42 UTC (70 s, --network none, native x86_64)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : ce90e3637600cf7ae65d3666fd55aab573bccdce
-Size (stripped)  : 6264400 bytes
-Size (unstripped): 24340864 bytes (zlib-compressed DWARF) -> unstripped/linux-x64/
-SHA256           : 03af1c90a9aaeba86904734e7e960af2877fc1c1ab3fe8df828afeda6a8077c5
-SHA256 unstripped: 4bdb6393394e4ffeb3e623e389a47df7835e52369685391be50013159db09a9b
+Build-id         : 98d0299dd9c2acabfed66bf7ac792062385e20cd
+Size (stripped)  : 6265504 bytes
+Size (unstripped): 24342168 bytes (zlib-compressed DWARF) -> unstripped/linux-x64/
+SHA256           : c743146aee3c96591c1dd8ce421025eaec52a700f54beef7b1cf734a5bd492ad
+SHA256 unstripped: 1c5029c033c0ac63a98e178c56c1b33b25dd87c4f3fc4dfd7840e9a0f86745d1
 glibc floor      : 2.28 (allowed <= 2.28)
 Dynamic deps     : ld-linux-x86-64.so.2 libc.so.6 libdl.so.2 libgcc_s.so.1 libm.so.6 libpthread.so.0
 Reproducible     : YES (RustTools.Docker twin byte-identical)
@@ -245,21 +247,21 @@ Warnings         : 0
 Smoke test       : PASSED in the gate container (41 checks; GPU part SKIPPED - the
                    AlmaLinux 8 image has no GPU driver) AND on the build host (124 checks,
                    0 failed: Intel UHD Graphics 770, Mesa 25.0.7, Vulkan)
-Managed proof    : 2027-01-01, Debug and Release, local-native mode, the same machine:
-                   1480 tests, 0 failed - Native 348 (5 skipped: Windows / macOS only), Skia 104
-                   (9 skipped), Graphics 930 (22 skipped), BindingGenerator 98
+Managed proof    : 2027-01-01, Debug and Release, the same machine: 1484 tests, 0 failed -
+                   Native 352 (5 skipped: Windows / macOS only), Skia 104 (4 skipped),
+                   Graphics 930 (16 skipped), BindingGenerator 98
 
 ================================================================================
 linux-arm64                                                       BUILT + PASSED
 ================================================================================
-Compiled         : 2027-01-01 20:00:08 UTC (73 s, --network none, CROSS from x86_64)
-Contract / fixes : API version 4; patches 0001-0046; 257 exports (== specs/expected-exports.txt)
+Compiled         : 2027-01-01 23:26:25 UTC (95 s, --network none, CROSS from x86_64)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : 7ae48175737591e261180eb64e4e6561413d9a33
-Size (stripped)  : 5541432 bytes
-Size (unstripped): 24252128 bytes -> unstripped/linux-arm64/
-SHA256           : 07bcfcadb98ab211efb1967ec85e0c1b3829915c6696956cf8bfaf3cbdec8c15
-SHA256 unstripped: 9f01660306831bfddf0876f1f77f91cc5bdfd13d024cfa9eab25587422003ab0
+Build-id         : e6353b9c39f384768a6bfd2da0f087701efcdd6d
+Size (stripped)  : 5542184 bytes
+Size (unstripped): 24255312 bytes -> unstripped/linux-arm64/
+SHA256           : 25ce0c07aa58b875e00132f4bb07513231d9100d0ffc1db3541fd2236f8f2bc0
+SHA256 unstripped: edddc72e123b96f1aa34c69b5170354644d25b2e06eee29f5283ceaf37c52493
 glibc floor      : 2.28 (allowed <= 2.28)
 Dynamic deps     : libc.so.6 libdl.so.2 libgcc_s.so.1 libm.so.6 libpthread.so.0
 Reproducible     : YES (RustTools.Docker twin byte-identical)
@@ -270,14 +272,14 @@ Smoke test       : PASSED in manylinux_2_28_aarch64 under qemu-aarch64 (41 check
 ================================================================================
 linux-riscv64                                                     BUILT + PASSED
 ================================================================================
-Compiled         : 2027-01-01 20:03:47 UTC (68 s, --network none, CROSS from x86_64)
-Contract / fixes : API version 4; patches 0001-0046; 257 exports (== specs/expected-exports.txt)
+Compiled         : 2027-01-01 23:30:31 UTC (80 s, --network none, CROSS from x86_64)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : a2e5ee5ef120668edfb1eaea5062e6a612d70366
-Size (stripped)  : 5519184 bytes
-Size (unstripped): 24350856 bytes -> unstripped/linux-riscv64/
-SHA256           : b170d6bbad66d91bc648adbcd1d79fd687a7df408fed837ed2b66f3f72f4100c
-SHA256 unstripped: 3a10abe70a53d95bdee51102b168ff33a35fd9de923d9771320f959fb6e23a12
+Build-id         : 01947ee3346a4cab4d0406b1b5efc91d34cef9d1
+Size (stripped)  : 5520144 bytes
+Size (unstripped): 24354592 bytes -> unstripped/linux-riscv64/
+SHA256           : 32609ea60470cab83484dd0432a6e87ffd36dbea5e6c2f9d8255b90f80a5d120
+SHA256 unstripped: e52a4f2bf4e807e46492a4e2ceb0f3e994a2dba4250de97082db5cdd5198b155
 glibc floor      : 2.34 (allowed <= 2.39)
 Dynamic deps     : ld-linux-riscv64-lp64d.so.1 libc.so.6 libgcc_s.so.1 libm.so.6
 Reproducible     : YES (RustTools.Docker twin byte-identical)
@@ -313,22 +315,22 @@ Android (the two android-* entries)
 ================================================================================
 android-arm64                                                     BUILT + PASSED
 ================================================================================
-Built            : 2027-01-01 19:58:19 UTC (android/build.sh, rustc 1.93.1,
+Built            : 2027-01-01 23:30:20 UTC (android/build.sh, rustc 1.93.1,
                    NDK 30.0.16248370)
-Contract / fixes : API version 4; patches 0001-0046; 257 exports (== specs/expected-exports.txt)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 ABI / API        : arm64-v8a / 33
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : f4f871ce04eb7650fe06174b9571cca0b3383ff9
-Size (stripped)  : 5405408 bytes
-Size (unstripped): 23890808 bytes -> unstripped/android-arm64/
-SHA256           : a2ea05ecb7d7c542bdb63f49517a28e16056cd4183842f005814645d7538328d
-SHA256 unstripped: 3497fbaaa0f687075c982f368e9d0b3e5c6fa471e27f8071ffe7eab035453457
+Build-id         : dabc4775a62d663ec2d140eae1e5f86e6d0ce2e9
+Size (stripped)  : 5406272 bytes
+Size (unstripped): 23894256 bytes -> unstripped/android-arm64/
+SHA256           : b914699529ff2ddb2549657b883e99182344224d139fadb95c83ecdb91543dd5
+SHA256 unstripped: a6afdfd6a2feb9196ac53c4f6d7b652317ef25a150d64837ef952c76ed9b5189
 PT_LOAD align    : 0x4000 x4 (16 KB page-size ready)
 NEEDED           : libandroid.so libc.so libdl.so libm.so
 Layout check     : layout-check.c static asserts (v4 structs, incl. the two pipeline-cache
                    structs) passed
 Reproducible     : YES (a second build into a fresh target folder byte-identical)
-Device smoke test: PASSED 2027-01-01 19:58 UTC on Samsung SM-X700, arm64-v8a,
+Device smoke test: PASSED 2027-01-01 23:30 UTC on Samsung SM-X700, arm64-v8a,
                    Android 16, Adreno 730, Vulkan: 124 checks, 0 failed.
                    Run by android/build.sh before it adopted the file.
 Frame sharing    : PASSED 2027-01-01 (android/frame-sharing-check.c, patches/0046) on the
@@ -338,21 +340,21 @@ Frame sharing    : PASSED 2027-01-01 (android/frame-sharing-check.c, patches/004
 ================================================================================
 android-x64                                                       BUILT + PASSED
 ================================================================================
-Built            : 2027-01-01 20:00:54 UTC (android/build.sh, rustc 1.93.1,
+Built            : 2027-01-01 23:33:11 UTC (android/build.sh, rustc 1.93.1,
                    NDK 30.0.16248370)
-Contract / fixes : API version 4; patches 0001-0046; 257 exports (== specs/expected-exports.txt)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 ABI / API        : x86_64 / 33
 File             : libcodebrix_wgpu.so (SONAME libcodebrix_wgpu.so)
-Build-id         : f846afe87be7993a01884bdd03a970c5a177f709
-Size (stripped)  : 6107248 bytes
-Size (unstripped): 23874208 bytes -> unstripped/android-x64/
-SHA256           : 9834427649e7235951013d59a17a2c43ce8657d97bfa9f2d30ec17651c973f24
-SHA256 unstripped: f3614dfb1a38e78b1ac1caf8642d35a48a4e1474a2a9374caa03cf82121fa0df
+Build-id         : 71dcf172d9323a86f728875e0b3c9b843102abad
+Size (stripped)  : 6108208 bytes
+Size (unstripped): 23876360 bytes -> unstripped/android-x64/
+SHA256           : 4c54b7329e3d5faba988a98324dee9e51f05ec6e57aa32e3713a40aa0c0bcbb7
+SHA256 unstripped: 696babe85d6e88863d7482d0a484e3a3444b448d7a3f3e9b65aa5874f9308443
 PT_LOAD align    : 0x4000 x4 (16 KB page-size ready)
 NEEDED           : libandroid.so libc.so libdl.so libm.so
 Layout check     : layout-check.c static asserts (v4 structs) passed
 Reproducible     : YES (a second build into a fresh target folder byte-identical)
-Device smoke test: PASSED 2027-01-01 20:00 UTC on HP Laptop 15-dy2xxx, x86_64,
+Device smoke test: PASSED 2027-01-01 23:33 UTC on HP Laptop 15-dy2xxx, x86_64,
                    Android 13, Intel Xe Graphics TGL GT2, Vulkan: 124 checks, 0 failed.
                    Run by android/build.sh before it adopted the file.
 Frame sharing    : PASSED 2027-01-01 (android/frame-sharing-check.c, patches/0046) on the

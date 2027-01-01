@@ -14,10 +14,10 @@
 //   * wgpuCodebrixInstanceAdoptD3d12Device always returns WGPUStatus_Error: wgpu-hal's dx12
 //     backend has no public way to wrap an EXISTING ID3D12Device (no device_from_raw, and
 //     Adapter::expose is pub(super)).
-//   * `initialState` of the CreateTextureFrom* functions: wgpu-core registers every texture created
-//     from hal as UNINITIALIZED (device/resource.rs create_texture_from_hal) and offers no way to
-//     declare another state. Undefined is exact; any other value is accepted, logged, and treated as
-//     Undefined (wgpu's first use transitions from UNDEFINED, which may discard the contents).
+//   * `initialState` of wgpuCodebrixDeviceCreateTextureFromD3d12Resource: wgpu-core registers every
+//     texture created from hal as UNINITIALIZED (device/resource.rs create_texture_from_hal) and offers
+//     no way to declare another state. Undefined is exact; any other value is accepted, logged, and
+//     treated as Undefined. On Vulkan the declared state counts (patches/0047).
 //   * wgpuCodebrixCommandEncoderTransitionTexture validates the texture's usage against `state`
 //     itself (WGPUStatus_Error, nothing recorded); wgpu-core resolves the rest when the encoder
 //     is finished, reporting through the device's error sink as every encoder call does.
@@ -550,7 +550,6 @@ pub unsafe extern "C" fn wgpuCodebrixDeviceCreateTextureFromVulkanImage(
             log::error!("{FN}: invalid format, usage or view format in the descriptor");
             return std::ptr::null();
         };
-        note_initial_state(initialState, FN);
         let hal_texture = {
             let Some(dev) = (unsafe { ctx.device_as_hal::<hal::api::Vulkan>(device_id) }) else {
                 log::error!("{FN}: the device is not on the Vulkan backend");
@@ -569,14 +568,19 @@ pub unsafe extern "C" fn wgpuCodebrixDeviceCreateTextureFromVulkanImage(
             };
             // The application owns the image and its memory: a drop callback (doing nothing) tells
             // wgpu-hal not to destroy it, and TextureMemory::External not to free any memory.
-            unsafe {
+            let mut texture = unsafe {
                 dev.texture_from_raw(
                     vk::Image::from_raw(image as usize as u64),
                     &hal_desc,
                     Some(Box::new(|| {})),
                     hal::vulkan::TextureMemory::External,
                 )
+            };
+            match texture_uses_of(initialState) {
+                Some(uses) => texture.declare_state(uses), // patches/0047
+                None => note_initial_state(initialState, FN),
             }
+            texture
         };
         let (texture_id, error) = unsafe { ctx.create_texture_from_hal(Box::new(hal_texture), device_id, &desc, None) };
         return unsafe { bridge::new_texture(device, texture_id, descriptor, error, FN) };

@@ -1075,7 +1075,7 @@ Tiers (WebGpuSkiaTier): Unavailable < Headless < Readback < GpuCopy < ZeroCopy.
             shared device (Create(device, grContext, w, h)), or the app
             describes its surface's native texture (WebGpuSkiaSurfaceBacking)
             and the library wraps it with CreateTextureFrom* (initial state
-            Undefined - the only one this native accepts - so the surface's
+            Undefined, because nobody tells it the real one, so the surface's
             content at creation is not preserved).
   GpuCopy   app surface on the shared GRContext: wgpu renders into its own
             texture; SkiaSharp draws a cached SKImage over that texture onto

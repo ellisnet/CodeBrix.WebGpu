@@ -907,7 +907,8 @@ functions:
       Wraps an application-owned `VkImage` as a wgpu texture (wgpu-hal `texture_from_raw`). The
       descriptor must describe the image exactly (size, format, mip levels, array layers, samples,
       usage); the image stays owned by the application and must outlive the returned texture. The
-      texture is assumed to be in `initialState` when wgpu first touches it.
+      texture is assumed to be in `initialState` when wgpu first touches it: its contents are kept,
+      except with `Undefined`, which allows the driver to drop them.
     returns:
       doc: |
         The texture, or NULL on failure (not Vulkan, or a descriptor that does not match the image).
