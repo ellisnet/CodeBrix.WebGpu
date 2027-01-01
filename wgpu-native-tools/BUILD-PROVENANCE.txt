@@ -70,11 +70,19 @@ Common to every entry below
                     0040-wgpu-native-dynamic-dxc,
                     0041-wgpu-native-abort-pending-maps,
                     0042-wgpu-native-late-bundle-finish,
-                    0043-wgpu-hal-vulkan-handed-out-images (wgpu-hal + wgpu-native) - to a
+                    0043-wgpu-hal-vulkan-handed-out-images (wgpu-hal + wgpu-native),
+                    0044-wgpu-hal-vulkan-wait-for-acquired-image (wgpu-hal),
+                    0045-wgpu-native-android-memory-hint - to a
                     SCRATCH copy only; see patches/README.txt. Every built library reports the
                     list in wgpuCodebrixGetBuildInfo's `patches`.
   CURRENCY         : the contract is API version 4 since 2026-10-26, and the fix set
-                    is patches 0001-0043 since 2026-12-27 (0016 to 0031: failures are
+                    is patches 0001-0045 since 2026-12-31. NO ADOPTED LIBRARY HAS 0044 AND
+                    0045 YET: they came after the last rebuild and wait for the next one of
+                    all RIDs (0044: a slow surface image does not lose the device; 0045:
+                    small memory blocks on Android). Until then two Native tests fail on
+                    purpose: BuildInfo_patches_are_the_patches_folder_in_apply_order and
+                    SlowSurfaceImageTests. Both pass with a library that build-host.sh makes.
+                    The set before was 0001-0043, since 2026-12-27 (0016 to 0031: failures are
                     reported instead of ending the process, functions upstream left
                     unimplemented, and the device-lost callback; 0032: colour targets as
                     input attachments on Vulkan; 0033 to 0039: WebGPU's standard feature
@@ -89,12 +97,12 @@ Common to every entry below
                     what the engine does on Windows only (Direct3D 12); the win-*
                     entries have it since their seventh run. An
                     entry whose "Contract / fixes" line ends before
-                    0043 is older and waits for its rebuild: with such a library the
+                    0045 is older and waits for its rebuild: with such a library the
                     Native test BuildInfo_patches_are_the_patches_folder_in_apply_order
                     and every test of a newer patch fail (EngineProbe.RequirePatch).
                     The five Linux / Android entries carried 0001-0026 for a few hours and
                     0001-0031 and 0001-0040 for a few more each.
-                    The set before was 0001-0015, since 2026-12-22 (0014: WGSL `!=` on floats is
+                    Before that it was 0001-0015, since 2026-12-22 (0014: WGSL `!=` on floats is
                     true for a NaN in the SPIR-V naga writes, so on every Vulkan device;
                     0015: Intel's Windows Vulkan driver is asked to keep NaNs). The five
                     Linux / Android entries were rebuilt that day with 0014 on the Mac

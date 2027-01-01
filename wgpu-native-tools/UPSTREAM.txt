@@ -197,6 +197,9 @@ applied to a scratch copy by every script (see patches/README.txt):
   0042 a render bundle finished after the last release of its device
   0043 a VkImage an application was given survives the loss of the device - wgpu-hal/ (and
        wgpu-native)
+  0044 a surface image that is slow to become ready does not lose the device - wgpu-hal/
+       (2026-12-31, as the next one)
+  0045 small memory blocks on Android
 The same holds for wgpu-hal/ and naga/: nothing in them is ever edited; the patches that change
 them are applied to the scratch copy.
 

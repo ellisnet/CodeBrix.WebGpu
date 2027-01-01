@@ -111,8 +111,9 @@ internal static unsafe class EngineProbe
     /// <param name="owner">The device, whose VkDevice must outlive the result.</param>
     /// <param name="instance">The second instance.</param>
     /// <param name="adapter">The adopted device's adapter.</param>
+    /// <param name="getInstanceProcAddr">The <c>vkGetInstanceProcAddr</c> the adopted device's Vulkan functions come from; null = the owner's.</param>
     /// <returns>The adopted device.</returns>
-    public static Device AdoptVulkanDevice(Device owner, out Instance instance, out Adapter adapter)
+    public static Device AdoptVulkanDevice(Device owner, out Instance instance, out Adapter adapter, void* getInstanceProcAddr = null)
     {
         CodebrixVulkanDeviceInfo source = default;
         Assert.Equal(Status.Success, WebGpu.CodebrixDeviceGetVulkanInfo(owner, &source));
@@ -128,7 +129,7 @@ internal static unsafe class EngineProbe
             QueueFamilyIndex = source.QueueFamilyIndex,
             QueueIndex = source.QueueIndex,
             InstanceApiVersion = source.InstanceApiVersion,
-            GetInstanceProcAddr = source.GetInstanceProcAddr,
+            GetInstanceProcAddr = getInstanceProcAddr == null ? source.GetInstanceProcAddr : getInstanceProcAddr,
             EnabledInstanceExtensionCount = source.EnabledInstanceExtensionCount,
             EnabledInstanceExtensions = source.EnabledInstanceExtensions,
             EnabledDeviceExtensionCount = source.EnabledDeviceExtensionCount,

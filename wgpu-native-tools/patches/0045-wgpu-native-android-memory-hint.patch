@@ -1,0 +1,26 @@
+CodeBrix patch 0045 - small memory blocks on Android (wgpu-native/src/conv.rs)
+
+WHAT: on Android a device is requested with MemoryHints::MemoryUsage: the allocator's first blocks are 8 MB for the GPU
+and 4 MB for the processor, and grow with use up to 64 and 32 MB. Every other platform keeps the default, Performance
+(first blocks 128 and 64 MB).
+WHY: webgpu.h and wgpu.h have no memory hint, so wgpu-native always asks for the default. On a tablet with an Adreno 730
+creating a device alone took about 197 MB of graphics memory, which Android counts as the application's own.
+UPSTREAM: wgpu-native has a TODO there, no option. CodeBrix's own change.
+
+--- a/wgpu-native/src/conv.rs
++++ b/wgpu-native/src/conv.rs
+@@ -495,7 +495,13 @@
+                 None => base_limits,
+             },
+             // TODO(wgpu.h)
+-            memory_hints: Default::default(),
++            // CodeBrix (patches/0045): the default's first blocks are 128 and 64 MB. A phone or tablet has no
++            // memory of its own for the GPU, so an application pays for them before it draws anything.
++            memory_hints: if cfg!(target_os = "android") {
++                wgt::MemoryHints::MemoryUsage
++            } else {
++                Default::default()
++            },
+             trace: Default::default(),
+             experimental_features: wgt::ExperimentalFeatures::disabled(),
+         },

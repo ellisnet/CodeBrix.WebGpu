@@ -353,4 +353,17 @@ errors) and two checks of the smoke test.
     freed them under the application's own GPU work. codebrix-wgpu/bridge/bridge.rs
     (hand_out_image) and src/codebrix.rs set it. Fenced by HandedOutImageTests.
 
+0044-wgpu-hal-vulkan-wait-for-acquired-image.patch
+    wgpu-hal/src/vulkan/swapchain/native.rs: once a surface has given an image, the wait until
+    it is ready has no time limit. It had one of a second, and then the whole device was given
+    up as lost. Fenced by SlowSurfaceImageTests.
+
+0045-wgpu-native-android-memory-hint.patch
+    wgpu-native/src/conv.rs: on Android the allocator starts with small memory blocks
+    (MemoryHints::MemoryUsage). Measured on a tablet with an Adreno 730 (2026-12-31, "GL mtrack"
+    of `dumpsys meminfo`): a device alone took about 197 MB and takes 13 MB with the patch; eight
+    canvases drawn with Skia in every frame take 69 MB in place of 237, with the same frame
+    times. A large 3D scene was not measured. Nothing changes elsewhere, so no test of the
+    desktop can fence it: measure it this way again when the allocator changes.
+
 Record a new patch in UPSTREAM.txt and BUILD-PROVENANCE.txt.

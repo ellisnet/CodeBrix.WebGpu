@@ -45,3 +45,5 @@
 0041-wgpu-native-abort-pending-maps
 0042-wgpu-native-late-bundle-finish
 0043-wgpu-hal-vulkan-handed-out-images
+0044-wgpu-hal-vulkan-wait-for-acquired-image
+0045-wgpu-native-android-memory-hint

@@ -1,0 +1,29 @@
+CodeBrix patch 0044 - a surface image that is slow to become ready does not lose the device (wgpu-hal/src/vulkan/swapchain/native.rs)
+
+WHAT: after vkAcquireNextImageKHR has given an image, the wait for its fence has no time limit. The limits of the two
+waits before it (for the last work on that image, and for an image at all) stay: those report SurfaceError::Timeout.
+WHY: the limit was wgpu-core's FRAME_TIMEOUT_MS, 1 second. When the image was not ready by then, vkWaitForFences returned
+VK_TIMEOUT, which map_host_device_oom_and_lost_err does not know: it became an unexpected driver error, and wgpu-core
+gave the whole DEVICE up as lost. Seen on the Android emulator with more than a second of GPU work queued; a device
+whose compositor shares a busy GPU can get there too. Reporting a timeout instead would leak the image, which is
+acquired by then. A GPU that really hangs still ends the wait, with VK_ERROR_DEVICE_LOST.
+UPSTREAM: none known. CodeBrix's own change.
+
+--- a/wgpu-hal/src/vulkan/swapchain/native.rs
++++ b/wgpu-hal/src/vulkan/swapchain/native.rs
+@@ -478,11 +478,14 @@
+         // On other platforms, this wait may serve to slightly decrease frame
+         // latency, depending on how the platform implements waiting within
+         // acquire.
++        //
++        // CodeBrix (patches/0044): without a limit. The image is ours already, so giving up would leak it, and
++        // `VK_TIMEOUT` is no error `map_host_device_oom_and_lost_err` knows: the device was given up as lost.
+         unsafe {
+             // The `wait_all` argument must be `true` to avoid crash on some Android devices. See https://github.com/gfx-rs/wgpu/pull/8769
+             self.device
+                 .raw
+-                .wait_for_fences(&[self.fence], true, timeout_ns)
++                .wait_for_fences(&[self.fence], true, u64::MAX)
+                 .map_err(map_host_device_oom_and_lost_err)?;
+ 
+             self.device
