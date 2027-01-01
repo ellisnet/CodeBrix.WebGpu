@@ -200,6 +200,7 @@ applied to a scratch copy by every script (see patches/README.txt):
   0044 a surface image that is slow to become ready does not lose the device - wgpu-hal/
        (2026-12-31, as the next one)
   0045 small memory blocks on Android
+  0046 Vulkan extensions for sharing frames with another device - wgpu-hal/ (2027-01-01)
 The same holds for wgpu-hal/ and naga/: nothing in them is ever edited; the patches that change
 them are applied to the scratch copy.
 

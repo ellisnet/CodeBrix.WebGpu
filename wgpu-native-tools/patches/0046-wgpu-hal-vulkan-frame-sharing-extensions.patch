@@ -1,0 +1,62 @@
+CodeBrix patch 0046 - the Vulkan extensions that sharing frames with another device needs (wgpu-hal/src/vulkan/adapter.rs)
+
+WHAT: a Vulkan device the engine creates itself also enables VK_KHR_external_semaphore_fd, VK_EXT_queue_family_foreign
+and VK_ANDROID_external_memory_android_hardware_buffer, each only where the driver has it (the last one only with the
+second, which it depends on, and all of them from Vulkan 1.1 on).
+WHY: wgpu-hal enables VK_KHR_external_memory_fd and the dma-buf extension already, so an application can import another
+renderer's image, but it cannot wait for that renderer on the GPU, and on Android it cannot import a hardware buffer at
+all: the functions of an extension that is not enabled do not exist. Adreno drivers hand semaphores over as sync files
+only, which takes VK_KHR_external_semaphore_fd as well. The engine itself uses none of them.
+Why not in get_required_extensions: an application's own device (wgpuCodebrixInstanceAdoptVulkanDevice) is refused when
+it lacks an extension of that list, so devices that are adopted today would be refused. Such an application enables what
+it needs itself, and wgpuCodebrixVulkanGetAdoptRequirements does not name these.
+UPSTREAM: none known. CodeBrix's own change.
+
+--- a/wgpu-hal/src/vulkan/adapter.rs
++++ b/wgpu-hal/src/vulkan/adapter.rs
+@@ -1,7 +1,7 @@
+ use alloc::{borrow::ToOwned as _, boxed::Box, collections::BTreeMap, sync::Arc, vec::Vec};
+ use core::{ffi::CStr, marker::PhantomData};
+ 
+-use ash::{ext, google, khr, vk};
++use ash::{android, ext, google, khr, vk};
+ use parking_lot::Mutex;
+ 
+ use crate::{vulkan::semaphore_list::SemaphoreList, AllocationSizes};
+@@ -1414,6 +1414,28 @@
+         extensions
+     }
+ 
++    /// CodeBrix (patches/0046): what an application needs, beside `VK_KHR_external_memory_fd`, to take images from
++    /// another Vulkan device: semaphores as file descriptors and, on Android, hardware buffers. Not in
++    /// `get_required_extensions`, because an adopted device is refused when it lacks one of those.
++    fn frame_sharing_extensions(&self) -> Vec<&'static CStr> {
++        let mut extensions = Vec::new();
++        // What these extensions depend on is core since Vulkan 1.1.
++        if self.device_api_version < vk::API_VERSION_1_1 {
++            return extensions;
++        }
++        if self.supports_extension(khr::external_semaphore_fd::NAME) {
++            extensions.push(khr::external_semaphore_fd::NAME);
++        }
++        // Hardware buffers need the foreign queue family.
++        if self.supports_extension(ext::queue_family_foreign::NAME) {
++            extensions.push(ext::queue_family_foreign::NAME);
++            if self.supports_extension(android::external_memory_android_hardware_buffer::NAME) {
++                extensions.push(android::external_memory_android_hardware_buffer::NAME);
++            }
++        }
++        extensions
++    }
++
+     fn to_wgpu_limits(&self) -> wgt::Limits {
+         let limits = &self.properties.limits;
+ 
+@@ -2891,6 +2913,7 @@
+         callback: Option<Box<super::CreateDeviceCallback<'a>>>,
+     ) -> Result<crate::OpenDevice<super::Api>, crate::DeviceError> {
+         let mut enabled_extensions = self.required_device_extensions(features);
++        enabled_extensions.extend(self.phd_capabilities.frame_sharing_extensions());
+         let mut enabled_phd_features = self.physical_device_features(&enabled_extensions, features);
+ 
+         let family_index = 0; //TODO

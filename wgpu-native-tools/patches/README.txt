@@ -366,4 +366,12 @@ errors) and two checks of the smoke test.
     times. A large 3D scene was not measured. Nothing changes elsewhere, so no test of the
     desktop can fence it: measure it this way again when the allocator changes.
 
+0046-wgpu-hal-vulkan-frame-sharing-extensions.patch
+    wgpu-hal/src/vulkan/adapter.rs: the engine's own Vulkan devices enable, where the driver has
+    them, VK_KHR_external_semaphore_fd, VK_EXT_queue_family_foreign and, on Android,
+    VK_ANDROID_external_memory_android_hardware_buffer, so that an application can take images
+    from another Vulkan device and wait for it on the GPU. An adopted device does not need them.
+    Fenced by FrameSharingExtensionTests; hardware buffers by android/frame-sharing-check.c,
+    which is run by hand on a device (its header says how).
+
 Record a new patch in UPSTREAM.txt and BUILD-PROVENANCE.txt.

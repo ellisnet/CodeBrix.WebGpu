@@ -192,7 +192,9 @@ twice, 113 smoke-test checks on Metal on both RIDs, adopted. The sixth Windows r
 (2026-12-27 UTC, patches 0001-0043) needed no script change: 0 warnings, byte-identical
 twice, 124 smoke-test checks on Vulkan for win-x64, both RIDs adopted. The seventh, an
 hour later, was for a correction of 0040 (an empty DxcPath), which matters on Windows only:
-the same results, both RIDs adopted. Each
+the same results, both RIDs adopted. Patches 0044-0046 came after those rounds: the five
+Linux / Android RIDs were rebuilt with 0001-0046 on 2027-01-01 (no script change, 0
+warnings, byte-identical twice, adopted); the Windows and macOS RIDs wait for theirs. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 
@@ -456,7 +458,8 @@ FILES
   linux/                  build.sh, container-build.sh, container-gate.sh, export-sysroot.sh,
                           Containerfile.x86_64 (+ .aarch64 / .riscv64 fallback), pins.env
                           (pins.env also feeds the Android, Windows and macOS scripts)
-  android/                build.sh, layout-check.c (ABI static asserts)
+  android/                build.sh, layout-check.c (ABI static asserts), frame-sharing-check.c
+                          (patches/0046 on a device; run by hand, its header says how)
   windows/                build-common.ps1, build-win-x64.ps1, build-win-arm64.ps1
   macos/                  build-common.sh, build-osx-arm64.sh, build-osx-x64.sh, cc-exports.sh
                           (the linker cargo uses there: rustc's export list -> specs/expected-exports.txt)

@@ -731,6 +731,19 @@ NATIVE IMAGES. When you use a texture's native image with another renderer:
   * Direct3D 12 and Metal: ID3D12Resource and MTLTexture count references. Take
     one of your own (AddRef, retain) as long as you use the object.
   * A surface's texture belongs to its swapchain; none of this holds for it.
+  * IMAGES OF ANOTHER VULKAN DEVICE in the same process. A device of this
+    library (not an adopted one) has these extensions enabled where the driver
+    offers them: VK_KHR_external_memory_fd, VK_EXT_external_memory_dma_buf,
+    VK_KHR_external_semaphore_fd, VK_EXT_queue_family_foreign and, on Android,
+    VK_ANDROID_external_memory_android_hardware_buffer. Look in
+    EnabledDeviceExtensions first. Import the memory and make the VkImage on the
+    VkDevice of CodebrixDeviceGetVulkanInfo, wrap it with
+    CodebrixDeviceCreateTextureFromVulkanImage, and for each frame submit to the
+    same VkQueue: first a wait for the other device's semaphore with the barrier
+    that takes the image over, then your WebGPU work, then the barrier that gives
+    it back with a semaphore of your own. Never use that queue from two threads
+    at once. Android drivers may hand semaphores over as sync files only
+    (Adreno does).
 
 ADOPTED DEVICES (CodebrixInstanceAdoptVulkanDevice, CodebrixInstanceAdoptMetalDevice).
 The last release ends the WebGPU device only: the application's own native

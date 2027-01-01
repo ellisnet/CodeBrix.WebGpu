@@ -47,3 +47,4 @@
 0043-wgpu-hal-vulkan-handed-out-images
 0044-wgpu-hal-vulkan-wait-for-acquired-image
 0045-wgpu-native-android-memory-hint
+0046-wgpu-hal-vulkan-frame-sharing-extensions
