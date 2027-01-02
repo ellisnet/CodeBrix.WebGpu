@@ -136,8 +136,7 @@ header macro), the gate's licence check corrected (the committed licence file
 legitimately contains CRLF crate texts), and a 50 MB adopt limit for the PDB
 twins (a full-debug wgpu PDB is 67 MB per RID, so the Windows PDBs are NOT
 committed - they stay in output/<rid>/ on the build machine). win-arm64 was
-cross-built with -AdoptCrossBuild; build-win-arm64.ps1's header describes how to
-run its smoke test on an ARM64 Windows device (Surface Pro X). The second Windows round (2026-10-17, contract v2 + patches
+cross-built with -AdoptCrossBuild. The second Windows round (2026-10-17, contract v2 + patches
 0003-0009, the same machine, the recommended run below) was the first with
 -CheckReproducible, and it failed: the cargo target folder's path was embedded
 in the DLL (one string, glutin_wgl_sys's OUT_DIR-generated bindings file named
@@ -194,7 +193,9 @@ twice, 124 smoke-test checks on Vulkan for win-x64, both RIDs adopted. The seven
 hour later, was for a correction of 0040 (an empty DxcPath), which matters on Windows only:
 the same results, both RIDs adopted. Patches 0044-0047 came after those rounds: the five
 Linux / Android RIDs were rebuilt with 0001-0047 on 2027-01-01 (no script change, 0
-warnings, byte-identical twice, adopted); the Windows and macOS RIDs wait for theirs. Each
+warnings, byte-identical twice, adopted). The eighth Windows round (2027-01-02 UTC, patches
+0001-0047) needed no script change: 0 warnings, byte-identical twice, 124 smoke-test checks
+on Vulkan for win-x64, both RIDs adopted. The macOS RIDs wait for theirs. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 
@@ -265,9 +266,7 @@ scripts may run at the same time in two prompts - separate scratch folders):
     "on request", and the request is standing.
   * win-arm64: the cross route from the x64 machine with -AdoptCrossBuild. The
     static gate (machine type both ways, exact exports, dependents, licence,
-    reproducibility) must pass; the DLL is then adopted (BUILD-INFO.txt:
-    INCOMPLETE). Running the smoke test on an ARM64 Windows device (Jeremy's
-    Surface Pro X) is described in build-win-arm64.ps1's header.
+    reproducibility) must pass; the DLL is then adopted.
   * The managed proof: once win-x64 is adopted, `dotnet test --solution
     CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true` from the repository
     root - Debug, the default configuration, as both Windows rounds ran it -

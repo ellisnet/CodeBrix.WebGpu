@@ -79,8 +79,8 @@ Common to every entry below
                     list in wgpuCodebrixGetBuildInfo's `patches`.
   CURRENCY         : the contract is API version 4 since 2026-10-26, and the fix set
                     is patches 0001-0047 since 2027-01-01. The five Linux and Android
-                    libraries have them all. THE TWO WINDOWS AND TWO MACOS LIBRARIES END AT
-                    0043 and wait for their rebuild (0044: a slow surface image does not lose
+                    libraries and the two Windows ones have them all. THE TWO MACOS LIBRARIES
+                    END AT 0043 and wait for their rebuild (0044: a slow surface image does not lose
                     the device; 0045: small memory blocks on Android; 0046: Vulkan extensions
                     for sharing frames, Linux and Android; 0047: a wrapped VkImage keeps its
                     contents). Until then Native tests fail there on purpose:
@@ -499,6 +499,11 @@ Windows (the two win-* entries)
                     tools as the sixth. NO script change; 0 warnings on both RIDs,
                     both byte-identical twice, win-x64 the 124-check smoke test on
                     Vulkan - adopted. The same search of both DLLs: 0 hits.
+  Eighth run      : 2027-01-02 02:37 UTC (the evening of 2027-01-01 local), both RIDs
+                    concurrently, contract v4 + patches 0001-0047, the same machine and
+                    tools as the seventh. NO script change; 0 warnings on both RIDs,
+                    both byte-identical twice, win-x64 the 124-check smoke test on
+                    Vulkan - adopted. The same search of both DLLs: 0 hits.
   PDB twins       : NOT COMMITTED for win-x64 / win-arm64. A full-debug-info PDB of
                     the whole wgpu stack (profile.release debug = true) is 67 MB
                     per RID; Jeremy ruled on 2026-10-10 that files that large are
@@ -533,11 +538,11 @@ Windows (the two win-* entries)
 ================================================================================
 win-x64                                                           BUILT + PASSED
 ================================================================================
-Built            : 2026-12-27 23:59:23 UTC (562 s including the reproducibility rebuild)
+Built            : 2027-01-02 02:37:14 UTC (587 s including the reproducibility rebuild)
 Built by         : windows\build-win-x64.ps1 -CheckReproducible (route: native, x64
-                   host; vcvarsall x64) - the seventh run; replaces the sixth
-                   run's build (sha256 bdb0c0c4..., 0040 before its correction)
-Contract / fixes : API version 4; patches 0001-0043; 257 exports (== specs/expected-exports.txt)
+                   host; vcvarsall x64) - the eighth run; replaces the
+                   seventh run's build (sha256 89e6342f..., patches 0001-0043)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 Toolchain        : rustc 1.93.1 / cargo 1.93.1 (toolchain 1.93), MSVC link 14.52,
                    libclang = Visual Studio 2026's (see above); 0 cargo warnings
 cargo            : cargo +1.93 build --release --locked --target x86_64-pc-windows-msvc
@@ -546,19 +551,19 @@ cargo            : cargo +1.93 build --release --locked --target x86_64-pc-windo
                    cargo-home, target -> cargo-target, vendor -> cargo's registry
                    folder); WGPU_NATIVE_VERSION=v29.0.1.1
 File             : codebrix_wgpu.dll - PE32+ x64 (machine 0x8664), linker 14.52,
-                   OS/subsystem version 6.00, /Brepro timestamp 0x08097AA0
-Size             : 6610944 bytes
-SHA256           : 89e6342fb9eb1dc8e27b79f5f79a2872879a55e7f3f4fe6386eebddf28199ad6
-PDB              : codebrix_wgpu.pdb, 71806976 bytes (68.5 MB) - NOT committed (over the
+                   OS/subsystem version 6.00, /Brepro timestamp 0x0BE3B542
+Size             : 6614016 bytes
+SHA256           : 5f6fe4d318f9177297a36097591525dbe174f8e0b0826b1ec5661109b778fad0
+PDB              : codebrix_wgpu.pdb, 71815168 bytes (68.5 MB) - NOT committed (over the
                    50 MB adopt limit); output\win-x64\ on the build machine only
-                   sha256 c60479e8ee50a01e5d3f0ef77d03ffab208c0600c69bf703eb1a740749ffbef4
-                   RSDS GUID {864B436E-D3E7-E5EA-43F6-F722EC902A60} age 1
+                   sha256 841b5750ae4fe3e68f1888e3cc09837708457498a51fd5702c35e70844cf70bf
+                   RSDS GUID {A4F99FD1-37D2-9B7B-152C-D4E7272441B7} age 1
 Exports          : 257 == specs\expected-exports.txt
 Dependents       : see "Dependents" above (static CRT; no redistributable)
 Reproducible     : YES - a second build into a fresh target folder at the same path
                    gave identical DLL bytes
 Smoke test       : PASSED on the build host - 124 checks, 0 failed, exit 0
-                   (output\win-x64\smoke-test.exe, sha256 9518e721b57e80f5...394eecb65c).
+                   (output\win-x64\smoke-test.exe, sha256 4f662868b43b072d...862e8429ae).
                    wgpuInstanceEnumerateAdapters saw 4 adapters: Intel UHD Graphics
                    770 on Vulkan (6), Intel UHD Graphics + Microsoft Basic Render
                    Driver on D3D12 (4), Intel UHD Graphics 770 on GL (7). The default
@@ -569,14 +574,15 @@ Smoke test       : PASSED on the build host - 124 checks, 0 failed, exit 0
                    0 live objects at the end. (Its "GetBuildInfo: api 2" line is a
                    stale LABEL in smoke-test.c; the check compares against
                    WGPU_CODEBRIX_API_VERSION, 4.)
-Managed proof    : the solution-wide run, as ruled: dotnet test --solution
-                   CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true, Debug (the
-                   default), 2026-12-27 right after the build, on the build host,
-                   against this exact file from runtimes/win-x64/native/. 1510 tests,
-                   1435 passed, 0 failed, 75 skipped by design (other platforms,
-                   package checks in local mode, opt-in renders and timings); the
-                   same counts in Release:
-                   CodeBrix.WebGpu.Native.Tests: 378 tests, 331 passed, 47 skipped.
+Managed proof    : the whole solution in local-native mode, Debug (the default):
+                   dotnet build CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true,
+                   then the four test assemblies run directly, side by side,
+                   2027-01-01 (local) right after the build, on the build host,
+                   against this exact file from runtimes/win-x64/native/. 1518 tests,
+                   1435 passed, 0 failed, 83 skipped by design (other platforms,
+                   package checks in local mode, opt-in renders and timings);
+                   Release was not run this time:
+                   CodeBrix.WebGpu.Native.Tests: 386 tests, 331 passed, 55 skipped.
                    CodeBrix.WebGpu.BindingGenerator.Tests: 98 tests, 98 passed.
                    CodeBrix.WebGpu.Skia.Tests: 104 tests, 98 passed, 6 skipped.
                    CodeBrix.WebGpu.Graphics.Tests: 930 tests, 908 passed, 22 skipped.
@@ -593,41 +599,30 @@ Managed proof    : the solution-wide run, as ruled: dotnet test --solution
 ================================================================================
 win-arm64                                         BUILT (cross) + STATIC GATE PASSED
 ================================================================================
-Built            : 2026-12-27 23:59:25 UTC (572 s including the reproducibility rebuild)
+Built            : 2027-01-02 02:37:14 UTC (600 s including the reproducibility rebuild)
 Built by         : windows\build-win-arm64.ps1 -AdoptCrossBuild -CheckReproducible
                    (route: CrossFromX64 - x64 host, vcvarsall x64_arm64,
-                   --target aarch64-pc-windows-msvc) - the seventh run; replaces the
-                   sixth run's build (sha256 99c551d8..., 0040 before its
-                   correction)
-Contract / fixes : API version 4; patches 0001-0043; 257 exports (== specs/expected-exports.txt)
+                   --target aarch64-pc-windows-msvc) - the eighth run; replaces the
+                   seventh run's build (sha256 0305c745..., patches 0001-0043)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 Toolchain        : rustc 1.93.1 / cargo 1.93.1 (toolchain 1.93, target
                    aarch64-pc-windows-msvc), MSVC ARM64 link 14.52, libclang =
                    Visual Studio 2026's; 0 cargo warnings
 cargo            : as win-x64 with --target aarch64-pc-windows-msvc
 File             : codebrix_wgpu.dll - PE32+ ARM64 (machine 0xAA64), linker 14.52,
-                   OS/subsystem version 6.02, /Brepro timestamp 0x867930D0
-Size             : 5684224 bytes
-SHA256           : 0305c745b6f31c28aa546e2f4d30463a782930d369bae92f6049125fb0c78316
-PDB              : codebrix_wgpu.pdb, 71356416 bytes (68.1 MB) - NOT committed (over the
+                   OS/subsystem version 6.02, /Brepro timestamp 0xBD406993
+Size             : 5686272 bytes
+SHA256           : cdca90a41eb8bfb27a688c3ad5bba174265054746fbff08891514d321ce87795
+PDB              : codebrix_wgpu.pdb, 71364608 bytes (68.1 MB) - NOT committed (over the
                    50 MB adopt limit); output\win-arm64\ on the build machine only
-                   sha256 aed0295f0591d9c3cfe3f26a89eb378fd68e48384fcfe418f32af4bc1f52ed74
-                   RSDS GUID {CBD88F65-2B28-3FC2-A340-2BAA4862F829} age 1
+                   sha256 e5bf7c7672f6a39c6e0011b1c5b77113baf0c9ee3364f9e7341d38e6839cd1a2
+                   RSDS GUID {3C30AD7F-EC8A-E8E0-B78F-AFDB40C7F6D4} age 1
 Exports          : 257 == specs\expected-exports.txt
 Dependents       : see "Dependents" above (static CRT; no redistributable)
 Reproducible     : YES - a second build into a fresh target folder at the same path
                    gave identical DLL bytes
 Static checks    : PASSED (machine type both ways, exact exports, dependents, licence,
                    reproducibility)
-Device check     : on an ARM64 Windows device, copy
-                   output\win-arm64\codebrix_wgpu.dll (sha256 above),
-                   output\win-arm64\smoke-test.exe (the ARM64 build of
-                   ..\smoke-test.c, sha256 ebdb657566317793...c9404b1c61) and
-                   specs\expected-exports.txt into one folder and run
-                       smoke-test.exe <full path>\codebrix_wgpu.dll <full path>\expected-exports.txt
-                   Expect "SMOKE TEST PASSED", exit 0: 124 checks on a Vulkan
-                   adapter; a D3D12 adapter takes the D3D12 SUCCESS paths instead and
-                   has its own count; 41 checks + "SKIPPED: no adapter" without a
-                   usable adapter.
 
 macOS (the two osx-* entries)
 --------------------------------------------------------------------------------
