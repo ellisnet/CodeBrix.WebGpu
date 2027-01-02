@@ -33,7 +33,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(DrawingFlavor)' != 'NoSkia'">
-    <PackageReference Include="CodeBrix.Imaging.Drawing.ApacheLicenseForever" Version="1.0.355.1290" />
+    <PackageReference Include="CodeBrix.Imaging.Drawing.ApacheLicenseForever" Version="1.0.365.335" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(DrawingFlavor)' == 'NoSkia'">
