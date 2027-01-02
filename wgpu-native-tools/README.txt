@@ -120,9 +120,9 @@ WHAT BUILDS WHERE
   win-arm64      windows/build-win-arm64.ps1     ARM64 Windows, or x64 cross   cross-built there 2026-12-27 UTC
                                                                                (v4, reproducible)
   osx-arm64      macos/build-osx-arm64.sh        Apple Silicon Mac             built (Jeremy's Apple Silicon Mac,
-                                                                               2026-12-27 UTC, v4, reproducible)
+                                                                               2027-01-02 UTC, v4, reproducible)
   osx-x64        macos/build-osx-x64.sh          Intel Mac, or Apple Silicon   built there (cross, verified
-                                                 + Rosetta 2                   under Rosetta 2; 2026-12-27 UTC,
+                                                 + Rosetta 2                   under Rosetta 2; 2027-01-02 UTC,
                                                                                v4, reproducible)
   (host)         build-host.sh                   this Linux dev box            NOT shipped
 
@@ -195,7 +195,9 @@ the same results, both RIDs adopted. Patches 0044-0047 came after those rounds: 
 Linux / Android RIDs were rebuilt with 0001-0047 on 2027-01-01 (no script change, 0
 warnings, byte-identical twice, adopted). The eighth Windows round (2027-01-02 UTC, patches
 0001-0047) needed no script change: 0 warnings, byte-identical twice, 124 smoke-test checks
-on Vulkan for win-x64, both RIDs adopted. The macOS RIDs wait for theirs. Each
+on Vulkan for win-x64, both RIDs adopted. The seventh macOS round (2027-01-02 UTC, patches
+0001-0047) needed no script change: 0 warnings, byte-identical twice, 113 smoke-test checks
+on Metal on both RIDs, adopted. Each
 block of BUILD-PROVENANCE.txt names the patches its library carries.
 If a script breaks, fix it in the script and record it in BUILD-PROVENANCE.txt.
 

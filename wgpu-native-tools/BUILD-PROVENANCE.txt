@@ -78,14 +78,11 @@ Common to every entry below
                     SCRATCH copy only; see patches/README.txt. Every built library reports the
                     list in wgpuCodebrixGetBuildInfo's `patches`.
   CURRENCY         : the contract is API version 4 since 2026-10-26, and the fix set
-                    is patches 0001-0047 since 2027-01-01. The five Linux and Android
-                    libraries and the two Windows ones have them all. THE TWO MACOS LIBRARIES
-                    END AT 0043 and wait for their rebuild (0044: a slow surface image does not lose
-                    the device; 0045: small memory blocks on Android; 0046: Vulkan extensions
-                    for sharing frames, Linux and Android; 0047: a wrapped VkImage keeps its
-                    contents). Until then Native tests fail there on purpose:
-                    BuildInfo_patches_are_the_patches_folder_in_apply_order and, where it runs,
-                    SlowSurfaceImageTests. (For some hours of 2027-01-01 the five ended at 0046.)
+                    is patches 0001-0047 since 2027-01-01. All nine libraries have
+                    them (0044: a slow surface image does not lose the device; 0045: small
+                    memory blocks on Android; 0046: Vulkan extensions for sharing frames,
+                    Linux and Android; 0047: a wrapped VkImage keeps its contents). (For some
+                    hours of 2027-01-01 the five Linux / Android ones ended at 0046.)
                     The set before was 0001-0043, since 2026-12-27 (0016 to 0031: failures are
                     reported instead of ending the process, functions upstream left
                     unimplemented, and the device-lost callback; 0032: colour targets as
@@ -776,8 +773,15 @@ macOS (the two osx-* entries)
                     hand with the script's own copies; the smoke test passed again on the
                     adopted files. The shipped dylibs carry no /tmp, /private/tmp, /Users
                     or /Volumes string. The licence file did not change.
+  Seventh run     : 2027-01-02 03:26-03:30 UTC (the evening of 2027-01-01 local), both RIDs
+                    concurrently, REPRODUCIBLE=1, for patches/0044 to 0047 (Vulkan and
+                    Android: they change the reported fix set here and no Metal code). The
+                    same Mac and tools as in the Sixth run. NO script change: 0 warnings,
+                    both twins byte-identical, the 113-check smoke test passed on both
+                    (osx-x64 under Rosetta 2), adopted. The shipped dylibs carry no /tmp,
+                    /private/tmp, /Users or /Volumes string. The licence file did not change.
   Reproducibility : YES, from REPRODUCIBLE=1 on both RIDs (2026-10-17, again 2026-10-27
-                    for contract v4 and for 0012-0013, 2026-12-23 and 2026-12-27): two builds into
+                    for contract v4 and for 0012-0013, 2026-12-23, 2026-12-27 and 2027-01-02): two builds into
                     the same paths gave byte-identical unstripped dylibs (same sha256,
                     same LC_UUID). rustc links with the N_OSO stab timestamps ZEROED
                     (nm -ap shows 0 for all 3 OSO entries) and ld's UUID is content-
@@ -790,7 +794,16 @@ macOS (the two osx-* entries)
                     target/... for our cgu.0.rcgu.o, /Users/<name>/.rustup/... for
                     compiler_builtins) - 2-3 strings per RID, debugger material only;
                     the SHIPPED dylibs carry none (strings -a: 0 hits).
-  Managed tests   : 2026-12-27 (Sixth run, patches 0001-0043), Release AND Debug with the
+  Managed tests   : 2027-01-02 UTC (Seventh run, patches 0001-0047), Debug: dotnet build
+                    CodeBrix.WebGpu.slnx -p:UseLocalNativeProject=true, then the four test
+                    assemblies run directly, .NET SDK 11.0.101 (net10.0 test host, arm64),
+                    against the adopted osx-arm64 dylib (sha256 153f86de... in all three
+                    GPU test outputs):
+                      BindingGenerator.Tests  98 passed
+                      Native.Tests            352 tests, 280 passed, 0 failed, 72 skipped
+                      Skia.Tests              104 tests,  94 passed, 0 failed, 10 skipped
+                      Graphics.Tests          930 tests, 898 passed, 0 failed, 32 skipped
+                    2026-12-27 (Sixth run, patches 0001-0043), Release AND Debug with the
                     same counts, -p:UseLocalNativeProject=true, one `dotnet test --project`
                     per test project, .NET SDK 11.0.101 (net10.0 test host, arm64), against
                     the adopted osx-arm64 dylib (sha256 3756435f... in all three GPU test
@@ -967,8 +980,8 @@ macOS (the two osx-* entries)
 ================================================================================
 osx-arm64                                                         BUILT + PASSED
 ================================================================================
-Built            : 2026-12-27 23:07:35 UTC (206 s for two builds, REPRODUCIBLE=1)
-Contract / fixes : API version 4; patches 0001-0043; 257 exports (== specs/expected-exports.txt)
+Built            : 2027-01-02 03:26:21 UTC (259 s for two builds, REPRODUCIBLE=1)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 Built by         : macos/build-osx-arm64.sh (route: native, Apple Silicon)
 Build host       : the Apple Silicon Mac above (macOS 27.3.1, arm64; Xcode 27.3, Apple
                    clang 21.0.0 clang-2100.5.3.3, macOS 27.3 SDK)
@@ -987,12 +1000,12 @@ File             : libcodebrix_wgpu.dylib - Mach-O 64-bit arm64, thin (lipo: non
                    install name @rpath/libcodebrix_wgpu.dylib; no LC_RPATH
 Minimum macOS    : 11.0 (checked: LC_BUILD_VERSION minos 11.0; 0 weak imports)
 Size (signed)    : 4336672 bytes (strip -x, then codesign --sign -; signature valid)
-SHA256           : 3756435f70226db42e109a6c7f0ae607fda9562a11b78a9c879d8011193c2e75
-LC_UUID          : 7AD764E0-1F73-30B0-BB40-EFEDF3A186B3 (equal in the stripped and the
+SHA256           : 153f86deb105b68389cef3e7fcfeea047486d259056e3d094f8436ba2b9f1271
+LC_UUID          : F092C4C4-9541-337A-9C3F-D7BF12E63B8E (equal in the stripped and the
                    unstripped file)
 Unstripped       : 5117896 bytes -> unstripped/osx-arm64/libcodebrix_wgpu.dylib (committed:
                    well under the 50 MB rule that kept the Windows PDBs out)
-                   sha256 a37352ff8767d67c45dff15253c278d306fb8ec9b21c6feb7bc2e8ac6b9bc12c
+                   sha256 7d0a3dbfb3e50047ebe8e2c871258e62a48f0fc57769e0271bcc758dcb2bcb31
 Exports          : exactly the 257 functions of specs/expected-exports.txt
 Dependencies     : /usr/lib/libSystem.B.dylib, /usr/lib/libobjc.A.dylib,
                    /usr/lib/libiconv.2.dylib, and the frameworks QuartzCore, Metal,
@@ -1005,7 +1018,7 @@ Reproducible     : YES (REPRODUCIBLE=1) - two builds into the same paths gave id
                    unstripped bytes
 Smoke test       : PASSED on the build host (113 checks, 0 failed, SMOKE TEST PASSED, exit 0;
                    Metal backend, Apple M2 Pro): the checks of the v2 round (proc status,
-                   build info - now the 0001-0043 fix set -, struct layouts, compute +
+                   build info - now the 0001-0047 fix set -, struct layouts, compute +
                    render round trips, 0006 map, 0007 poll, capabilities, bounded poll,
                    fault listeners, transitions, wgpu.h Metal getters, Metal texture wrap,
                    AdoptMetalDevice + compute, Vulkan / D3D12 functions -> Error) plus:
@@ -1023,21 +1036,20 @@ Smoke test       : PASSED on the build host (113 checks, 0 failed, SMOKE TEST PA
                    the late render bundle and fault listener, WGPUFeatureName_Subgroups
                    reported and `enable subgroups;` right in an 8 x 8 workgroup (2
                    subgroups); 0 live objects
-Managed proof    : 2026-12-27, Release and Debug, -p:UseLocalNativeProject=true, against
-                   this exact file (each test output's copy has the sha256 above):
-                   BindingGenerator 98 passed; Native 341 tests, 280 passed, 0 failed, 61
-                   skipped; Skia 104 tests, 94 passed, 0 failed, 10 skipped; Graphics 930
-                   tests, 898 passed, 0 failed, 32 skipped - after fixes to 15 tests (see
-                   the macOS header, Managed tests).
-Replaces         : the 2026-12-23 00:27 UTC build with patches 0001-0015 (sha256
-                   be1ccbe8da1e...f42f, LC_UUID FC748E25-6A97-36AF-BD9B-8C69AA8B638C;
-                   4287360 bytes)
+Managed proof    : 2027-01-02 UTC, Debug, -p:UseLocalNativeProject=true, against this exact
+                   file (each test output's copy has the sha256 above): BindingGenerator 98
+                   passed; Native 352 tests, 280 passed, 0 failed, 72 skipped; Skia 104
+                   tests, 94 passed, 0 failed, 10 skipped; Graphics 930 tests, 898 passed,
+                   0 failed, 32 skipped (see the macOS header, Managed tests).
+Replaces         : the 2026-12-27 23:07 UTC build with patches 0001-0043 (sha256
+                   3756435f7022...2e75, LC_UUID 7AD764E0-1F73-30B0-BB40-EFEDF3A186B3;
+                   4336672 bytes)
 
 ================================================================================
 osx-x64                                                           BUILT + PASSED
 ================================================================================
-Built            : 2026-12-27 23:07:35 UTC (207 s for two builds, REPRODUCIBLE=1)
-Contract / fixes : API version 4; patches 0001-0043; 257 exports (== specs/expected-exports.txt)
+Built            : 2027-01-02 03:26:21 UTC (259 s for two builds, REPRODUCIBLE=1)
+Contract / fixes : API version 4; patches 0001-0047; 257 exports (== specs/expected-exports.txt)
 Built by         : macos/build-osx-x64.sh (route: cross-compiled on arm64 via --target
                    x86_64-apple-darwin, verified under Rosetta 2)
 Build host       : the Apple Silicon Mac above (macOS 27.3.1, arm64; Xcode 27.3, Apple
@@ -1057,11 +1069,11 @@ File             : libcodebrix_wgpu.dylib - Mach-O 64-bit x86_64, thin (lipo: no
                    install name @rpath/libcodebrix_wgpu.dylib; no LC_RPATH
 Minimum macOS    : 11.0 (checked: LC_BUILD_VERSION minos 11.0; 0 weak imports)
 Size (signed)    : 4954544 bytes (strip -x, then codesign --sign -; signature valid)
-SHA256           : 3601839788a2f97ddf5f0fb51028407afa6ba4408d9aa022b93d058c66aaa6bc
-LC_UUID          : 0198A5D5-982A-3CAD-B896-F29BFE29D194 (equal in the stripped and the
+SHA256           : eb984db17f70b7677eaf01bf7c3e8b20bca3b13ee3233950feee7fa78e94f966
+LC_UUID          : DA054289-F471-399A-BF1C-3BFB2C274BC5 (equal in the stripped and the
                    unstripped file)
 Unstripped       : 5722032 bytes -> unstripped/osx-x64/libcodebrix_wgpu.dylib (committed)
-                   sha256 5e378751c47f8047570e8ef1f25deceaa489829aaabb1582504cc498f00221a2
+                   sha256 a567a50fc5ed1978b907e56b1bf11b81928201d93d1670541e2e49666e690073
 Exports          : exactly the 257 functions of specs/expected-exports.txt
 Dependencies     : as osx-arm64 (libSystem, libobjc, libiconv, QuartzCore, Metal,
                    Foundation, CoreFoundation)
@@ -1074,6 +1086,6 @@ Smoke test       : PASSED on the build host under Rosetta 2 (113 checks, 0 faile
                    the host's Metal device (Apple M2 Pro) through the same checks as
                    osx-arm64, including the 0010 precise-math NaN pass and the 0012-0013 Metal
                    command-queue checks and those of patches/0016 to 0042
-Replaces         : the 2026-12-23 00:27 UTC build with patches 0001-0015 (sha256
-                   356e384faec3...4f52, LC_UUID E4627347-9AC4-38F5-BFCD-67FC4BBEA87F;
-                   4892544 bytes)
+Replaces         : the 2026-12-27 23:07 UTC build with patches 0001-0043 (sha256
+                   3601839788a2...a6bc, LC_UUID 0198A5D5-982A-3CAD-B896-F29BFE29D194;
+                   4954544 bytes)
